@@ -7,6 +7,7 @@ What it is built from, and where that is written down:
 - app/bloodify/NOTICE     the two typefaces, SIL Open Font License 1.1; the licences lie in app/bloodify/fonts/
 - licenses/Blood-*        Blood, whose standard library, window toolkit, image and shader packages are built in, MIT, and
                           the works that Blood itself is made from
+- linux/NOTICE            what only the Linux build has: Phosphor Icons and wgpu-native, both MIT
 
 The visuals (visuals/looks) and the covers of the made-up library (app/bloodify/pretend/covers) were made for this project.
 

@@ -44,7 +44,9 @@ static void load(void) {
     loaded = ok;
 }
 
-struct other { uint32_t id, client; pid_t pid; bool stream, sent; char serial[24]; }; // a client, or a stream of one
+// A client, or a stream of one. `says` is the process that a client names itself: one that speaks PulseAudio reaches
+// PipeWire through a server, whose process `pid` is.
+struct other { uint32_t id, client; pid_t pid, says; bool stream, sent; struct sm_tap *tap; struct pw_proxy *proxy; struct spa_hook hook; };
 
 struct sm_tap {
     pid_t pid;
@@ -65,7 +67,7 @@ struct sm_tap {
     struct pw_proxy *metadata;
     struct spa_source *timer;
     struct spa_hook core_hook, registry_hook, sink_hook;
-    struct other others[MOST];
+    struct other *others[MOST];
     uint32_t count;
     char name[48];
     uint64_t tried;
@@ -147,6 +149,24 @@ static bool is_theirs(struct sm_tap *t, pid_t pid) {
     return false;
 }
 
+static void on_client(void *with, const struct pw_client_info *info) {
+    struct other *o = with;
+    const char *pid = info->props ? spa_dict_lookup(info->props, PW_KEY_APP_PROCESS_ID) : NULL;
+    if (!pid || o->says == atoi(pid)) return;
+    o->says = atoi(pid);
+    step(o->tap);
+}
+static const struct pw_client_events client_events = {PW_VERSION_CLIENT_EVENTS, .info = on_client};
+static void forget(struct sm_tap *t, uint32_t i) {
+    struct other *o = t->others[i];
+    if (o->proxy) {
+        spa_hook_remove(&o->hook);
+        p_pw_proxy_destroy(o->proxy);
+    }
+    free(o);
+    t->others[i] = t->others[--t->count];
+}
+
 static void on_global(void *with, uint32_t id, uint32_t permissions, const char *type, uint32_t version, const struct spa_dict *props) {
     (void)permissions, (void)version;
     struct sm_tap *t = with;
@@ -155,7 +175,7 @@ static void on_global(void *with, uint32_t id, uint32_t permissions, const char 
         const char *name = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
         if (name && !strcmp(name, "default") && !t->metadata) t->metadata = pw_registry_bind(t->registry, id, type, PW_VERSION_METADATA, 0);
     } else {
-        struct other o = {.id = id};
+        struct other o = {.id = id, .tap = t};
         if (!strcmp(type, PW_TYPE_INTERFACE_Client)) {
             const char *pid = spa_dict_lookup(props, PW_KEY_SEC_PID);
             o.pid = pid ? atoi(pid) : 0;
@@ -166,13 +186,18 @@ static void on_global(void *with, uint32_t id, uint32_t permissions, const char 
             o.client = (uint32_t)atoi(client);
         } else return;
         if (t->count == MOST) return;
-        t->others[t->count++] = o;
+        struct other *kept = malloc(sizeof *kept);
+        if (!kept) return;
+        *kept = o;
+        t->others[t->count++] = kept;
+        if (!o.stream && (kept->proxy = pw_registry_bind(t->registry, id, type, PW_VERSION_CLIENT, 0)))
+            pw_client_add_listener((struct pw_client *)kept->proxy, &kept->hook, &client_events, kept);
     }
     step(t);
 }
 static void on_global_gone(void *with, uint32_t id) {
     struct sm_tap *t = with;
-    for (uint32_t i = 0; i < t->count; i++) if (t->others[i].id == id) t->others[i--] = t->others[--t->count];
+    for (uint32_t i = 0; i < t->count; i++) if (t->others[i]->id == id) { forget(t, i); break; }
     step(t);
 }
 static const struct pw_registry_events registry_events = {PW_VERSION_REGISTRY_EVENTS, .global = on_global, .global_remove = on_global_gone};
@@ -180,18 +205,18 @@ static const struct pw_registry_events registry_events = {PW_VERSION_REGISTRY_EV
 static void let_go(struct sm_tap *t) {
     // Their streams go back to the loudspeakers.
     if (t->metadata) {
-        for (uint32_t i = 0; i < t->count; i++) if (t->others[i].sent) {
-            pw_metadata_set_property((struct pw_metadata *)t->metadata, t->others[i].id, PW_KEY_TARGET_OBJECT, NULL, NULL);
-            pw_metadata_set_property((struct pw_metadata *)t->metadata, t->others[i].id, "target.node", NULL, NULL);
+        for (uint32_t i = 0; i < t->count; i++) if (t->others[i]->sent) {
+            pw_metadata_set_property((struct pw_metadata *)t->metadata, t->others[i]->id, PW_KEY_TARGET_OBJECT, NULL, NULL);
+            pw_metadata_set_property((struct pw_metadata *)t->metadata, t->others[i]->id, "target.node", NULL, NULL);
         }
         p_pw_proxy_destroy(t->metadata);
     }
+    while (t->count) forget(t, t->count - 1);
     if (t->sink) p_pw_stream_destroy(t->sink);
     if (t->registry) p_pw_proxy_destroy((struct pw_proxy *)t->registry);
     if (t->core) p_pw_core_disconnect(t->core);
     if (t->context) p_pw_context_destroy(t->context);
     t->metadata = NULL, t->sink = NULL, t->registry = NULL, t->core = NULL, t->context = NULL;
-    t->count = 0;
     t->opened = 0;
 }
 
@@ -236,10 +261,10 @@ static void step(struct sm_tap *t) {
     if (!t->mute || !t->sink || !t->metadata || p_pw_stream_get_node_id(t->sink) == PW_ID_ANY) return;
     bool any = false;
     for (uint32_t i = 0; i < t->count; i++) {
-        struct other *o = &t->others[i];
+        struct other *o = t->others[i];
         if (!o->stream) continue;
         for (uint32_t k = 0; !o->sent && k < t->count; k++)
-            if (!t->others[k].stream && t->others[k].id == o->client && is_theirs(t, t->others[k].pid)) {
+            if (!t->others[k]->stream && t->others[k]->id == o->client && (is_theirs(t, t->others[k]->pid) || is_theirs(t, t->others[k]->says))) {
                 pw_metadata_set_property((struct pw_metadata *)t->metadata, o->id, PW_KEY_TARGET_OBJECT, "Spa:String", t->name);
                 o->sent = true;
             }

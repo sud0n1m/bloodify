@@ -1,6 +1,6 @@
 diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
 --- ui.a/linux/shell_linux.c	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/shell_linux.c	2026-12-28 14:36:58.562065597 -0800
++++ ui.b/linux/shell_linux.c	2026-12-28 14:50:35.749864418 -0800
 @@ -1384,6 +1384,8 @@
      return true;
  }
@@ -41,7 +41,15 @@ diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
              if (isfinite(adv) && adv > side) pt = fit_pt * (side * 0.96f) / adv;
          }
          tr.size_milli = linux_pack_size_milli(pt);
-@@ -2269,7 +2274,48 @@
+@@ -1894,6 +1899,7 @@
+ #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
+     caps |= UI_CAP_A11Y;
+ #endif
++    caps |= UI_CAP_EXTERNAL_TEX;
+ #if UI_LINUX_HAS_TEXT_INPUT
+     caps |= UI_CAP_IME;
+ #endif
+@@ -2269,7 +2275,48 @@
      (void)host; (void)slot; (void)pixels; (void)pixels_len; (void)w; (void)h; (void)row_bytes; (void)order;
      return 0u;
  }
@@ -93,7 +101,7 @@ diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
  uint64_t blood_ui_evict_icon(uint64_t host, const uint8_t *key, uint64_t key_len) {
 diff -urN ui.a/linux/shell_linux.h ui.b/linux/shell_linux.h
 --- ui.a/linux/shell_linux.h	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/shell_linux.h	2026-12-28 14:36:58.562727001 -0800
++++ ui.b/linux/shell_linux.h	2026-12-28 14:50:35.750442155 -0800
 @@ -148,6 +148,9 @@
      struct wp_cursor_shape_device_v1 *cur_dev;
      uint32_t              cur_kind;
@@ -116,7 +124,7 @@ diff -urN ui.a/linux/shell_linux.h ui.b/linux/shell_linux.h
  UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);
 diff -urN ui.a/linux/text_linux.c ui.b/linux/text_linux.c
 --- ui.a/linux/text_linux.c	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/text_linux.c	2026-12-28 14:36:58.559409252 -0800
++++ ui.b/linux/text_linux.c	2026-12-28 14:50:35.747451714 -0800
 @@ -12,6 +12,7 @@
  UI_LINUX_DEP_LIB("fontconfig");
  UI_LINUX_DEP_LIB("freetype");
@@ -421,7 +429,7 @@ diff -urN ui.a/linux/text_linux.c ui.b/linux/text_linux.c
  }
 diff -urN ui.a/linux/ui_linux.h ui.b/linux/ui_linux.h
 --- ui.a/linux/ui_linux.h	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/ui_linux.h	2026-12-28 14:36:58.558573980 -0800
++++ ui.b/linux/ui_linux.h	2026-12-28 14:50:35.746910655 -0800
 @@ -179,6 +179,19 @@
  // The atlas rows written since the last call, [*y0, *y1); false when there are none.
  bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
@@ -444,7 +452,7 @@ diff -urN ui.a/linux/ui_linux.h ui.b/linux/ui_linux.h
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
 --- ui.a/linux/wayland_linux.c	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/wayland_linux.c	2026-12-28 14:36:58.560837440 -0800
++++ ui.b/linux/wayland_linux.c	2026-12-28 14:50:35.748312422 -0800
 @@ -566,13 +566,24 @@
      double us = (double)ui_scale_of(s);
      s->ptr_x = wl_fixed_to_double(x) / us;
@@ -503,7 +511,7 @@ diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
      switch (tr) {
 diff -urN ui.a/linux/wgpu_linux.c ui.b/linux/wgpu_linux.c
 --- ui.a/linux/wgpu_linux.c	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/wgpu_linux.c	2026-12-28 14:36:58.557542511 -0800
++++ ui.b/linux/wgpu_linux.c	2026-12-28 14:50:35.746221941 -0800
 @@ -397,7 +397,23 @@
  
  // wgpu returns a handle even when it could not make the object, and submitting one aborts; only the
