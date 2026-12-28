@@ -33,7 +33,7 @@ and a patched copy of Blood's window toolkit (`linux/ui.patch`) are put in place
 | Core Audio output | PulseAudio client library, served by PipeWire |
 | Audio process tap (visuals and equalizer with Soloist) | PipeWire |
 | AVFoundation (local files) | FFmpeg |
-| Metal | Vulkan, through wgpu-native; the visuals' shaders are translated |
+| Metal | Vulkan, through wgpu-native; the visuals, written in WGSL, run as they are |
 | Now Playing, media keys | MPRIS |
 | Open panel, Finder | desktop portal, the file manager's D-Bus interface |
 | SF Symbols | Phosphor Icons, as a small font (`linux/signs.py`) |
@@ -41,7 +41,7 @@ and a patched copy of Blood's window toolkit (`linux/ui.patch`) are put in place
 
 ## Log (all 2026-12-28)
 
-1. Cloned, Blood installed in the home folder, baseline taken: pure Blood packages passed, everything touching macOS did not build.
+1. Cloned, Blood installed in the home folder, baseline taken.
 2. Network, keyring, sound, files (`cb912f8`).
 3. Spotify's Soloist, wording (`4a36808`).
 4. Visuals over Vulkan, toolkit patch, icons (`fa4dc03`).
