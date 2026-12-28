@@ -1,6 +1,9 @@
 /// The C in this folder, as Blood sees it.
 namespace sound
 
+/// Who says no, in messages.
+pub const SYSTEM: str = if std.os.linux() { "the sound system" } else { "macOS" }
+
 /// The part of this package that is macOS. Provide it once, near `main`.
 pub shareable extern service Mac {
     priv fn file_open(path: [u8], mut info: FileInfo, mut out: u64) -> i32 = "sm_file_open"
@@ -46,9 +49,9 @@ pub enum Error {
 pub fn Error.message(e: Error) -> str {
     match e {
         .Missing => "no such file, or it can't be read"
-        .NotSound => "not a sound file macOS can read"
-        .Damaged { code } => "the file is damaged (macOS error $code)"
-        .NoSpeaker { code } => "no speaker to play on (macOS error $code)"
+        .NotSound => "not a sound file ${if std.os.linux() { "FFmpeg" } else { "macOS" }} can read"
+        .Damaged { code } => "the file is damaged ($SYSTEM error $code)"
+        .NoSpeaker { code } => "no speaker to play on ($SYSTEM error $code)"
     }
 }
 

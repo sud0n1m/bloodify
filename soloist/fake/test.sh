@@ -6,7 +6,8 @@ cd "$here/../.."; source env.sh; if [ -z "$FAKE" ]; then FAKE=$W/solofake; blood
 cd "$W" || exit 1; mkdir -p new old web pids
 lim() { perl -e 'my $t=shift; my $p=fork; if(!$p){exec @ARGV or die} $SIG{ALRM}=sub{kill "KILL",$p; exit 124}; alarm $t; waitpid $p,0; exit($?>>8)' "$@"; }
 now=$(date +%s)
-clang -w -o new/soloist "$here/soloist.c" && clang -w -DBUILD=$((now - 80 * 86400)) -o old/soloist "$here/soloist.c" || exit 1
+[ "$(uname)" = Linux ] && more=-lcrypto
+clang -w -o new/soloist "$here/soloist.c" $more && clang -w -DBUILD=$((now - 80 * 86400)) -o old/soloist "$here/soloist.c" $more || exit 1
 pack() { touch $1/CHANGELOG.md $1/THIRD_PARTY_LICENSES.txt; tar -czf web/$1.tar.gz -C $1 soloist CHANGELOG.md THIRD_PARTY_LICENSES.txt; }
 pack new
 # A download in small pieces, so that there is progress to see. SHORT: it breaks off.
@@ -23,7 +24,7 @@ P
 lim 280 python3 web.py > port 2> /dev/null & web=$!
 trap '{ pkill -P $web; wait $web; } 2>/dev/null; pkill -f "$W/" 2>/dev/null; security delete-generic-password -s "Blood music test" > /dev/null 2>&1; true' EXIT
 for i in $(seq 100); do [ -s port ] && break; sleep 0.05; done; port=$(cat port)
-# With REAL=soloist_release_osx_arm64.tar.gz, only Spotify's own one is unpacked, checked and given a made-up key; it is not started.
+# With REAL=soloist_release_osx_arm64.tar.gz (or _x86_64), only Spotify's own one is unpacked, checked and given a made-up key; it is not started.
 if [ -n "$REAL" ]; then mkdir -p real; cp "$REAL" real/real.tar.gz; lim 60 "$FAKE" real "$W/real" 0; exit; fi
 # scene NAME MANNER have|paired|- : in a folder of its own, with the program there already, or paired too
 scene() {

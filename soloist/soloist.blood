@@ -41,11 +41,11 @@ pub fn Trouble.message(t: Trouble) -> str {
     match t {
         .KeyRefused => "Spotify does not accept your Soloist key. Make a new one on Spotify's page and paste it here.",
         .Denied => "Spotify does not let this account use its own player, Soloist, either. Only Spotify can change that.",
-        .Expired => "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is this Mac's date right?",
-        .NotSpotifys => "What was downloaded does not bear Spotify's signature, so it is not used. Try again later.",
+        .Expired => "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is the date of ${librespot.THIS} right?",
+        .NotSpotifys => if std.os.linux() { "What was downloaded is not the program Spotify offers, so it is not used. Try again later." } else { "What was downloaded does not bear Spotify's signature, so it is not used. Try again later." },
         .NoNetwork { why } => "Soloist could not be downloaded from Spotify: $why.",
         .Disk { why } => "Soloist could not be put on the disk: $why.",
-        .Keychain => "Your Soloist key could not be read from the Keychain.",
+        .Keychain => "Your Soloist key could not be read from the ${librespot.KEYCHAIN}.",
         .Crashes { why } => "Soloist ended by itself several times ($why).",
     }
 }

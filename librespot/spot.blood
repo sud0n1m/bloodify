@@ -234,7 +234,7 @@ priv fn show_page(o: Order, url: str) needs { std.sys.Stdio, std.sys.Process } {
             std.sys.Nonzero { .. } | std.sys.IoError { .. } => false,
         }
     }
-    say(if shown { "Your browser shows Spotify's page. If it does not, open this link:\n\n$url\n" } else { "Open this link in a browser on this Mac:\n\n$url\n" }) ?? ()
+    say(if shown { "Your browser shows Spotify's page. If it does not, open this link:\n\n$url\n" } else { "Open this link in a browser on ${librespot.THIS}:\n\n$url\n" }) ?? ()
 }
 
 priv fn own_app(o: Order, mut s: librespot.Session) needs { librespot.World, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, librespot.Error } {

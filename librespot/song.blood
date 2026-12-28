@@ -197,7 +197,7 @@ priv fn song_addresses(mut s: Session, file: [u8; 20]) -> Vec<str> needs { World
     step(s, "the song's address")
     if result == 3 { fail .NotAvailable { what: "This song", why: "Spotify restricts its file" } }
     if result != 0 { fail .Garbled { doing: doing.clone(), why: "the file is not on a web server" } }
-    if out.is_empty() { fail .Garbled { doing: doing.clone(), why: if old > 0 { "all its addresses are out of date; is this Mac's clock right?" } else { "it named no address" } } }
+    if out.is_empty() { fail .Garbled { doing: doing.clone(), why: if old > 0 { "all its addresses are out of date; is the clock of $THIS right?" } else { "it named no address" } } }
     out
 }
 

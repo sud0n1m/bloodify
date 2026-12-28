@@ -46,8 +46,8 @@ priv fn dial(host: str, port: u16, until: u64) -> std.os.Fd needs { std.sys.Net,
         std.sys.SocketAddr.from_dns(std.sys.Dns.resolve(host)?, port)?
     } catch {
         std.Malformed { .. } => fail .Network { doing, why: "its address makes no sense" },
-        std.sys.DnsError.NotFound { .. } => fail .Network { doing, why: "no such host; is this Mac online?" },
-        _ => fail .Network { doing, why: "the name could not be looked up; is this Mac online?" },
+        std.sys.DnsError.NotFound { .. } => fail .Network { doing, why: "no such host; is $THIS online?" },
+        _ => fail .Network { doing, why: "the name could not be looked up; is $THIS online?" },
     }
     let all = [a for a in found if a.is_v4()]
     for a in found { if a.is_v6() { all.push(a) } }

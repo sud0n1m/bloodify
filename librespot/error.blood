@@ -1,5 +1,9 @@
 namespace librespot
 
+/// How the computer and the place of its secrets are called in sentences.
+pub const THIS: str = if std.os.linux() { "this computer" } else { "this Mac" }
+pub const KEYCHAIN: str = if std.os.linux() { "keyring" } else { "Keychain" }
+
 /// What can go wrong. No message ever holds a token, a key or a credential.
 @derive(Eq, Show)
 pub enum Error {
@@ -59,8 +63,8 @@ pub fn Error.message(e: Error) -> str {
             _ => "Spotify answered with an error while $doing (HTTP $status).",
         },
         .Garbled { doing, why } => "Spotify's answer while $doing made no sense: $why.",
-        .Keychain { doing, status } => "The Keychain failed while $doing (status $status).",
-        .System { doing, why } => "This Mac failed while $doing: $why.",
+        .Keychain { doing, status } => "The $KEYCHAIN failed while $doing (status $status).",
+        .System { doing, why } => "${if std.os.linux() { "This computer" } else { "This Mac" }} failed while $doing: $why.",
     }
 }
 

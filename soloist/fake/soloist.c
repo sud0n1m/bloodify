@@ -1,6 +1,12 @@
 // A pretended Soloist: the same words on the command line, in its folder, in its log and on its WebSocket, as Spotify's
 // docs and the real program's `--help` give them. SOLO in the environment is its manner for a test.
+#ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
+#else
+#define _GNU_SOURCE
+#include <openssl/sha.h> // -lcrypto
+#define CC_SHA1(p, n, out) SHA1((const unsigned char *)(p), n, out)
+#endif
 #include <arpa/inet.h>
 #include <signal.h>
 #include <stdio.h>

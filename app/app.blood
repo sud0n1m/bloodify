@@ -173,7 +173,7 @@ pub fn play(w: Wish, move config: librespot.Config)
             started = true
         }
         let now = s.state()
-        if now.error != 0 { fail Refused { why: "macOS wouldn't start the output (error ${now.error})" } }
+        if now.error != 0 { fail Refused { why: "${sound.SYSTEM} wouldn't start the output (error ${now.error})" } }
         if now.unplugged && !told {
             told = true
             std.sys.Stdio.write_out("\rpaused: the headphones are gone. Enter plays on, Ctrl-C ends.\n")?
