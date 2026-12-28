@@ -1,0 +1,646 @@
+diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
+--- ui.a/linux/shell_linux.c	2026-12-28 14:24:49.248077715 -0800
++++ ui.b/linux/shell_linux.c	2026-12-28 14:27:39.588072503 -0800
+@@ -1384,6 +1384,8 @@
+     return true;
+ }
+ 
++#include "signs_linux.h"
++
+ static void linux_lower_icons(
+     LinuxShell *s,
+     const IconRun *icons, uint64_t icon_count,
+@@ -1501,6 +1503,7 @@
+ 
+         const uint8_t *name = text_bytes + ic->byte_off;
+         const char *glyph = NULL;
++        uint8_t face = 0u;
+         bool passthrough = (base_kind == UI_ICON_EMOJI)
+                         || (base_kind == UI_ICON_SYMBOL && ((name[0] & 0x80u) != 0u || ui_is_ascii_keycap(name, ic->byte_len)));
+         if (passthrough) {
+@@ -1510,9 +1513,11 @@
+         } else if (base_kind == UI_ICON_FILE) {
+             glyph = ui_icon_is_folder(name, ic->byte_len) ? "\xE2\x96\xA0" : "\xE2\x96\xA1";
+         } else {
+-            glyph = ui_lookup_symbol(name, ic->byte_len);
++            glyph = ui_text_has_face(txt, UI_FACE_SIGNS) ? linux_sign(name, ic->byte_len) : NULL;
++            if (glyph) face = UI_FACE_SIGNS;
++            else glyph = ui_lookup_symbol(name, ic->byte_len);
+         }
+-        tr.face = 0u;
++        tr.face = face;
+ 
+         // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
+         // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
+@@ -1530,7 +1535,7 @@
+             const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
+             uint64_t gl_m = glyph ? (uint64_t)strlen(glyph) : (uint64_t)ic->byte_len;
+             float fit_pt = pt < 1.0f ? 1.0f : (pt > 4095.9375f ? 4095.9375f : pt);
+-            float adv = ui_text_measure(txt, scale, gb, gl_m, fit_pt, 0u, NULL, 0u);
++            float adv = ui_text_measure(txt, scale, gb, gl_m, fit_pt, face, NULL, 0u);
+             if (isfinite(adv) && adv > side) pt = fit_pt * (side * 0.96f) / adv;
+         }
+         tr.size_milli = linux_pack_size_milli(pt);
+@@ -2269,7 +2274,38 @@
+     (void)host; (void)slot; (void)pixels; (void)pixels_len; (void)w; (void)h; (void)row_bytes; (void)order;
+     return 0u;
+ }
+-uint64_t blood_ui_clear_external_texture(uint64_t host, uint64_t slot) { (void)host; (void)slot; return 0u; }
++uint64_t blood_ui_clear_external_texture(uint64_t host, uint64_t slot) {
++    BORROW_SHELL(s, host);
++    if (!s || !s->gpu || slot == 0u || slot > UI_MAX_EXTERNAL) return 0u;
++    ui_gpu_release_image(s->gpu, UI_IMAGE_EXTERNAL | (uint32_t)slot);
++    return 1u;
++}
++#if UI_LINUX_HAS_WGPU
++// The Mac's call by its name, so that programs need not know: here `object` is a WGPUTexture of the device `blood_linux_gpu`
++// answers.
++bool ui_gpu_bind_external(UiGpu *g, uint32_t image, void *tex);
++uint64_t blood_mac_set_external_texture(uint64_t host, uint64_t slot, uint64_t kind, uint64_t object, uint64_t flags) {
++    (void)kind; (void)flags;
++    BORROW_SHELL(s, host);
++    if (!s || !s->gpu || object == 0u || slot == 0u || slot > UI_MAX_EXTERNAL) return 0u;
++    return ui_gpu_bind_external(s->gpu, UI_IMAGE_EXTERNAL | (uint32_t)slot, (void *)(uintptr_t)object);
++}
++#endif
++// 1 to move the window with the pointer, 2 to make it fill the screen or as it was. On the window's thread.
++uint64_t blood_linux_move(uint64_t host, uint64_t what) {
++    BORROW_SHELL(s, host);
++    return s && s->kind == UI_SURFACE_WAYLAND ? wayland_move(s, what == 2u) : 0u;
++}
++// Whether the compositor shows what we draw: not on a workspace that is away, nor under a full-screen window. A frame that waits
++// longer than usual to be shown says so.
++uint64_t blood_linux_shown(uint64_t host) {
++    BORROW_SHELL(s, host);
++    return s && !s->dead && ui_shell_core_is_visible(&s->core) && !s->frame_skipped;
++}
++static void (*g_side_button)(uint32_t forward);
++void blood_linux_on_side_button(void (*f)(uint32_t forward)) { g_side_button = f; }
++UI_LINUX_INTERNAL void linux_side_button(bool forward) { if (g_side_button) g_side_button(forward); }
++
+ // This backend has no external texture leases.
+ uint64_t blood_ui_gpu_fence(uint64_t host, uint64_t token) { (void)host; (void)token; return 0u; }
+ uint64_t blood_ui_evict_icon(uint64_t host, const uint8_t *key, uint64_t key_len) {
+diff -urN ui.a/linux/shell_linux.h ui.b/linux/shell_linux.h
+--- ui.a/linux/shell_linux.h	2026-12-28 14:24:49.248077715 -0800
++++ ui.b/linux/shell_linux.h	2026-12-28 14:27:39.588788654 -0800
+@@ -148,6 +148,8 @@
+     struct wp_cursor_shape_device_v1 *cur_dev;
+     uint32_t              cur_kind;
+     uint32_t              ptr_serial;
++    bool                  zoomed;
++    uint32_t              press_serial; // of the last button that went down: moving the window asks for it
+     bool                  ptr_inside;
+     bool                  ptr_down;
+     struct wl_output     *wl_out[MAX_OUTPUTS];
+@@ -325,6 +327,8 @@
+ UI_LINUX_INTERNAL bool     wayland_frame_ready(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
++UI_LINUX_INTERNAL uint64_t wayland_move(LinuxShell *s, bool zoom);
++UI_LINUX_INTERNAL void linux_side_button(bool forward);
+ UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_set_cursor(LinuxShell *s, uint32_t kind);
+ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);
+diff -urN ui.a/linux/text_linux.c ui.b/linux/text_linux.c
+--- ui.a/linux/text_linux.c	2026-12-28 14:24:49.248077715 -0800
++++ ui.b/linux/text_linux.c	2026-12-28 14:27:39.586118402 -0800
+@@ -12,6 +12,7 @@
+ UI_LINUX_DEP_LIB("fontconfig");
+ UI_LINUX_DEP_LIB("freetype");
+ #include <math.h>
++#include <pthread.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -44,6 +45,9 @@
+ #define GLYPH_SINGLE_BIN_PX 128u
+ // The fallback face takes the slot after the last registrable one.
+ #define FALLBACK_SLOT UI_FACE_SLOTS
++// And behind it the faces for scripts that neither has, in the order in which they were first needed.
++#define EXTRA_SLOT    (UI_FACE_SLOTS + 1u)
++#define EXTRA_CAP     48u
+ 
+ // Where a face slot's glyphs come from: a font file and the face inside it.
+ typedef struct {
+@@ -72,12 +76,12 @@
+     bool     used;
+ } GlyphEntry;
+ 
+-// One shaped glyph: its id in its face (the fallback face when fb), its advance and offsets in pixels.
++// One shaped glyph: its id in its face (the run's own when slot is 0), its advance and offsets in pixels.
+ typedef struct {
+     uint32_t gid;
+     uint32_t cluster;
+     float    adv, dx, dy;
+-    bool     fb;
++    uint32_t slot;
+ } Shaped;
+ 
+ // One cached shaped run: keyed by (font_key, fb_key, byte_len, bytes[0..byte_len]).
+@@ -116,6 +120,7 @@
+     // Set when a glyph did not fit: ui_text_begin_frame starts the atlas over.
+     bool         atlas_full;
+     hb_buffer_t *buf;
++    hb_buffer_t *buf_piece;
+     Shaped      *shaped;
+     uint32_t     shaped_cap;
+     ShapeEntry   shapes[SHAPE_CACHE_CAP];
+@@ -169,6 +174,96 @@
+     return ok;
+ }
+ 
++// ---- faces for what the fallback lacks: one table for all windows and for measuring
++static struct { char path[PATH_CAP]; int index; FcCharSet *has; } g_extra[EXTRA_CAP];
++static uint32_t        g_extra_n;
++static uint32_t        g_nobody[256]; // what Fontconfig knows no face for, by its last eight bits
++static pthread_mutex_t g_extra_mu = PTHREAD_MUTEX_INITIALIZER;
++
++static int32_t extra_for(uint32_t cp) {
++    for (uint32_t i = 0; i < g_extra_n; i++) if (FcCharSetHasChar(g_extra[i].has, cp)) return (int32_t)i;
++    if (g_nobody[cp & 255u] == cp || g_extra_n == EXTRA_CAP) return UI_TEXT_NOBODY;
++    int32_t found = UI_TEXT_NOBODY;
++    FcPattern *pat = FcPatternCreate();
++    FcCharSet *want = FcCharSetCreate();
++    if (pat && want) {
++        FcCharSetAddChar(want, cp);
++        FcPatternAddCharSet(pat, FC_CHARSET, want);
++        FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)"sans-serif");
++        FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_REGULAR);
++        FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
++        // The atlas holds only how much of a pixel is covered: faces made of coloured pictures do not fit it.
++        FcPatternAddBool(pat, FC_COLOR, FcFalse);
++        FcConfigSubstitute(NULL, pat, FcMatchPattern);
++        FcDefaultSubstitute(pat);
++        FcResult res = FcResultNoMatch;
++        FcFontSet *all = FcFontSort(NULL, pat, FcTrue, NULL, &res);
++        for (int i = 0; all && i < all->nfont && found < 0; i++) {
++            FcPattern *m = all->fonts[i];
++            FcCharSet *has = NULL;
++            FcChar8 *file = NULL;
++            FcBool colour = FcFalse;
++            int index = 0;
++            if (FcPatternGetCharSet(m, FC_CHARSET, 0, &has) != FcResultMatch || !FcCharSetHasChar(has, cp)) continue;
++            if (FcPatternGetBool(m, FC_COLOR, 0, &colour) == FcResultMatch && colour) continue;
++            if (FcPatternGetString(m, FC_FILE, 0, &file) != FcResultMatch || strlen((const char *)file) >= PATH_CAP) continue;
++            (void)FcPatternGetInteger(m, FC_INDEX, 0, &index);
++            found = (int32_t)g_extra_n;
++            snprintf(g_extra[g_extra_n].path, PATH_CAP, "%s", (const char *)file);
++            g_extra[g_extra_n].index = index;
++            g_extra[g_extra_n++].has = FcCharSetCopy(has);
++        }
++        if (all) FcFontSetDestroy(all);
++    }
++    if (want) FcCharSetDestroy(want);
++    if (pat) FcPatternDestroy(pat);
++    if (found < 0) g_nobody[cp & 255u] = cp;
++    return found;
++}
++
++bool ui_text_extra(int32_t ix, char *path, size_t room, int *index) {
++    pthread_mutex_lock(&g_extra_mu);
++    bool ok = ix >= 0 && (uint32_t)ix < g_extra_n && strlen(g_extra[ix].path) < room;
++    if (ok) {
++        strcpy(path, g_extra[ix].path);
++        *index = g_extra[ix].index;
++    }
++    pthread_mutex_unlock(&g_extra_mu);
++    return ok;
++}
++
++// What stays with the letter before it, whatever face that is in: joiners, variation selectors, combining marks.
++static bool clings(uint32_t cp) {
++    return cp == 0x200Cu || cp == 0x200Du || (cp >= 0xFE00u && cp <= 0xFE0Fu) || (cp >= 0x0300u && cp <= 0x036Fu) || cp == ' ' ||
++           (cp >= 0x1F3FBu && cp <= 0x1F3FFu) || (cp >= 0xE0020u && cp <= 0xE007Fu);
++}
++
++uint32_t ui_text_split(void *fallback_ft_face, const uint8_t *s, uint32_t a, uint32_t b, UiTextSeg out[UI_TEXT_SEGS]) {
++    FT_Face fb = fallback_ft_face;
++    uint32_t n = 0;
++    pthread_mutex_lock(&g_extra_mu);
++    for (uint32_t i = a; i < b;) {
++        uint32_t next = i + 1u;
++        while (next < b && (s[next] & 0xC0u) == 0x80u) next++;
++        uint32_t cp = ui_utf8_scalar_at(s, b, i);
++        if (n > 0u && clings(cp)) {
++            out[n - 1u].b = next;
++        } else {
++            // The face of the letter before it goes on as long as it can: words are shaped whole.
++            int32_t from = n > 0u ? out[n - 1u].extra : UI_TEXT_NOBODY;
++            bool same = from == UI_TEXT_FALLBACK ? fb && FT_Get_Char_Index(fb, cp) != 0u : from >= 0 && FcCharSetHasChar(g_extra[from].has, cp);
++            if (!same) from = fb && FT_Get_Char_Index(fb, cp) != 0u ? UI_TEXT_FALLBACK : extra_for(cp);
++            if (n > 0u && (from == out[n - 1u].extra || n == UI_TEXT_SEGS)) out[n - 1u].b = next;
++            else out[n++] = (UiTextSeg){ i, next, from };
++        }
++        i = next;
++    }
++    pthread_mutex_unlock(&g_extra_mu);
++    return n;
++}
++
++bool ui_text_has_face(const UiText *t, uint32_t face) { return t && face < UI_FACE_SLOTS && t->faces[face].set; }
++
+ static void forget_glyphs(UiText *t) {
+     memset(t->glyphs, 0, sizeof(t->glyphs));
+     memset(t->atlas, 0, (size_t)UI_ATLAS_DIM * UI_ATLAS_DIM);
+@@ -195,7 +290,8 @@
+     if (!t) return NULL;
+     t->atlas = calloc((size_t)UI_ATLAS_DIM * UI_ATLAS_DIM, 1);
+     t->buf = hb_buffer_create();
+-    if (!t->atlas || !hb_buffer_allocation_successful(t->buf) || FT_Init_FreeType(&t->ft) != 0 || !FcInit()) {
++    t->buf_piece = hb_buffer_create();
++    if (!t->atlas || !hb_buffer_allocation_successful(t->buf) || !hb_buffer_allocation_successful(t->buf_piece) || FT_Init_FreeType(&t->ft) != 0 || !FcInit()) {
+         ui_text_destroy(t);
+         return NULL;
+     }
+@@ -223,6 +319,7 @@
+         if (t->fonts[i].used) drop_font(&t->fonts[i]);
+     }
+     if (t->buf) hb_buffer_destroy(t->buf);
++    if (t->buf_piece) hb_buffer_destroy(t->buf_piece);
+     if (t->ft) FT_Done_FreeType(t->ft);
+     free(t->shaped);
+     free(t->atlas);
+@@ -276,22 +373,21 @@
+     return found.set;
+ }
+ 
+-// Slot 'slot' at 'size_milli', made on first use and kept in a small LRU; a slot nobody filled
++// Slot 'slot' at a size in quarter pixels, made on first use and kept in a small LRU; a slot nobody filled
+ // is the regular sans.
+-static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+-    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
+-    if (!t || size_milli == 0u) return NULL;
++static SizedFont *get_font_px(UiText *t, uint32_t slot, uint32_t px_q4) {
+     const FaceFile *ff;
+-    if (slot == FALLBACK_SLOT) {
++    FaceFile extra;
++    if (slot >= EXTRA_SLOT) {
++        extra.set = ui_text_extra((int32_t)(slot - EXTRA_SLOT), extra.path, sizeof(extra.path), &extra.index);
++        if (!extra.set) return NULL;
++        ff = &extra;
++    } else if (slot == FALLBACK_SLOT) {
+         ff = &t->fallback;
+     } else {
+         if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
+         ff = &t->faces[slot];
+     }
+-    float pt = (float)size_milli / 16.0f;
+-    if (pt < 6.0f) pt = 6.0f;
+-    float q4 = roundf(pt * t->scale * 4.0f);
+-    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
+     uint32_t key = (slot << 16) | px_q4;
+     uint32_t free_ix = FONT_CACHE, cold = FONT_CACHE;
+     for (uint32_t i = 0; i < FONT_CACHE; i++) {
+@@ -348,6 +444,15 @@
+     return f;
+ }
+ 
++static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
++    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
++    if (!t || size_milli == 0u) return NULL;
++    float pt = (float)size_milli / 16.0f;
++    if (pt < 6.0f) pt = 6.0f;
++    float q4 = roundf(pt * t->scale * 4.0f);
++    return get_font_px(t, slot, q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4));
++}
++
+ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
+     // slot and size 25 bits | glyph 24 | subpixel bin 2.
+     uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
+@@ -446,7 +551,42 @@
+     return need;
+ }
+ 
+-// Shapes 'len' bytes; a glyph 'f' lacks comes from the fallback face. Answers the glyph count
++static void add_shaped(UiText *t, uint32_t *n, float *w, Shaped g) {
++    if (ensure_shaped(t, *n + 1u) < *n + 1u) return;
++    t->shaped[(*n)++] = g;
++    *w += g.adv;
++}
++
++// Bytes a to b, which 'f' has no glyphs for, in the faces that have: each piece is shaped whole, as its script asks.
++static void shape_gap(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, uint32_t a, uint32_t b, bool rtl, uint32_t *n, float *w) {
++    UiTextSeg segs[UI_TEXT_SEGS];
++    uint32_t count = ui_text_split(fb ? fb->ft : NULL, s, a, b, segs);
++    for (uint32_t k = 0; k < count; k++) {
++        const UiTextSeg *seg = &segs[rtl ? count - 1u - k : k];
++        uint32_t slot = seg->extra >= 0 ? EXTRA_SLOT + (uint32_t)seg->extra : FALLBACK_SLOT;
++        SizedFont *own = seg->extra == UI_TEXT_NOBODY ? NULL : seg->extra >= 0 ? get_font_px(t, slot, f->key & 0xFFFFu) : fb;
++        if (!own) {
++            // Nobody has it: a gap, rather than a box.
++            add_shaped(t, n, w, (Shaped){ .gid = FT_Get_Char_Index(f->ft, ' '), .cluster = seg->a, .adv = 0.25f * (float)(f->key & 0xFFFFu) * 0.25f });
++            continue;
++        }
++        hb_buffer_clear_contents(t->buf_piece);
++        hb_buffer_add_utf8(t->buf_piece, (const char *)s, (int)len, seg->a, (int)(seg->b - seg->a));
++        hb_buffer_guess_segment_properties(t->buf_piece);
++        hb_shape(own->hb, t->buf_piece, NULL, 0);
++        unsigned int m = 0;
++        const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf_piece, &m);
++        const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf_piece, &m);
++        for (unsigned int i = 0; i < m; i++) {
++            add_shaped(t, n, w, (Shaped){
++                .gid = info[i].codepoint, .cluster = info[i].cluster, .adv = (float)pos[i].x_advance / 64.0f,
++                .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f, .slot = slot,
++            });
++        }
++    }
++}
++
++// Shapes 'len' bytes; what 'f' lacks comes from other faces. Answers the glyph count
+ // and, through width_px, their whole advance, and returns the glyphs in *out_glyphs.
+ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, float *width_px, const Shaped **out_glyphs) {
+     if (!s || len == 0u) {
+@@ -486,26 +626,30 @@
+     unsigned int count = 0;
+     const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
+     const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
+-    uint32_t n = ensure_shaped(t, (uint32_t)count);
++    uint32_t n = 0;
+     float w = 0.0f;
+-    for (uint32_t i = 0; i < n; i++) {
+-        Shaped g = {
++    bool rtl = HB_DIRECTION_IS_BACKWARD(hb_buffer_get_direction(t->buf));
++    (void)ensure_shaped(t, (uint32_t)count);
++    for (uint32_t i = 0; i < count; i++) {
++        if (info[i].codepoint == 0u) {
++            uint32_t j = i + 1u;
++            while (j < count && info[j].codepoint == 0u) j++;
++            uint32_t a = rtl ? info[j - 1u].cluster : info[i].cluster;
++            uint32_t b = rtl ? (i > 0u ? info[i - 1u].cluster : (uint32_t)hb_len) : (j < count ? info[j].cluster : (uint32_t)hb_len);
++            if (a < b) {
++                shape_gap(t, f, fb, s, (uint32_t)hb_len, a, b, rtl, &n, &w);
++                i = j - 1u;
++                continue;
++            }
++        }
++        add_shaped(t, &n, &w, (Shaped){
+             .gid = info[i].codepoint, .cluster = info[i].cluster,
+             .adv = (float)pos[i].x_advance / 64.0f,
+             .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f,
+-            .fb = false,
+-        };
+-        if (g.gid == 0 && fb) {
+-            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(s, len, g.cluster));
+-            if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
+-                g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
+-            }
+-        }
+-        t->shaped[i] = g;
+-        w += g.adv;
++        });
+     }
+     *width_px = w;
+-    if (cacheable && victim && count <= SHAPE_CACHE_MAX_GLYPHS && n == count) {
++    if (cacheable && victim && n <= SHAPE_CACHE_MAX_GLYPHS) {
+         size_t glyph_bytes = (size_t)n * sizeof(Shaped);
+         size_t total = glyph_bytes + (size_t)len;
+         void *raw = malloc(total);
+@@ -572,7 +716,8 @@
+     float pen = x_px;
+     for (uint32_t i = i0; i < i1; i++) {
+         const Shaped *g = &shaped[i];
+-        emit_glyph(t, em, g->fb ? fb : f, g->gid, pen + g->dx, base_px, g->dy);
++        SizedFont *own = g->slot == 0u ? f : g->slot == FALLBACK_SLOT ? fb : get_font_px(t, g->slot, f->key & 0xFFFFu);
++        if (own) emit_glyph(t, em, own, g->gid, pen + g->dx, base_px, g->dy);
+         pen += g->adv;
+     }
+ }
+diff -urN ui.a/linux/ui_linux.h ui.b/linux/ui_linux.h
+--- ui.a/linux/ui_linux.h	2026-12-28 14:24:49.248346980 -0800
++++ ui.b/linux/ui_linux.h	2026-12-28 14:27:39.585575261 -0800
+@@ -179,6 +179,19 @@
+ // The atlas rows written since the last call, [*y0, *y1); false when there are none.
+ bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
+ const uint8_t *ui_text_atlas(const UiText *t);
++bool           ui_text_has_face(const UiText *t, uint32_t face);
++
++// The face with the signs, if the program has registered one in this slot (see signs_linux.h).
++#define UI_FACE_SIGNS 255u
++
++// Text that a face lacks, cut into pieces that one other face has: the fallback, one of the faces that Fontconfig named for
++// what the fallback lacks too, or nobody.
++#define UI_TEXT_SEGS     32u
++#define UI_TEXT_FALLBACK (-1)
++#define UI_TEXT_NOBODY   (-2)
++typedef struct { uint32_t a, b; int32_t extra; } UiTextSeg;
++uint32_t       ui_text_split(void *fallback_ft_face, const uint8_t *s, uint32_t a, uint32_t b, UiTextSeg out[UI_TEXT_SEGS]);
++bool           ui_text_extra(int32_t ix, char *path, size_t room, int *index);
+ float          ui_text_measure(UiText *t, float scale, const uint8_t *text, uint64_t text_len, float size_pt, uint32_t weight, const uint8_t *family, uint64_t family_len);
+ // out[0..4] = ascent, descent (positive), leading, cap height in points.
+ bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
+diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
+--- ui.a/linux/wayland_linux.c	2026-12-28 14:24:49.248346980 -0800
++++ ui.b/linux/wayland_linux.c	2026-12-28 14:27:39.586970230 -0800
+@@ -572,7 +572,14 @@
+ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
+     (void)p; (void)t;
+     LinuxShell *s = d;
+-    if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
++    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
++        wl_clip_set_serial(s, ser);
++        s->press_serial = ser;
++        // Back and forward, on the side of a mouse.
++        if (button >= 0x113u && button <= 0x116u) linux_side_button(button == 0x114u || button == 0x115u);
++    }
++    // The right one goes the way of the left, with its number from bit 16 on.
++    if (button == 0x111u) push_point(s, state == WL_POINTER_BUTTON_STATE_PRESSED ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | 1u << 16, s->ptr_x, s->ptr_y);
+     if (button == 0x110u) {
+         s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+@@ -1296,6 +1303,23 @@
+     wl_display_flush(s->wl_dpy);
+     return 1;
+ }
++
++// Lets the compositor move the window with the pointer, whose button is down; or fill the screen's free part with it.
++UI_LINUX_INTERNAL uint64_t wayland_move(LinuxShell *s, bool zoom) {
++    if (s->dead || !s->xdg_top || !s->wl_seat) return 0;
++    if (zoom) {
++        s->zoomed = !s->zoomed;
++        if (s->zoomed) xdg_toplevel_set_maximized(s->xdg_top);
++        else xdg_toplevel_unset_maximized(s->xdg_top);
++    } else {
++        if (!s->ptr_down) return 0;
++        xdg_toplevel_move(s->xdg_top, s->wl_seat, s->press_serial);
++        // The compositor keeps the pointer from here on, its release too.
++        s->ptr_down = false;
++    }
++    wl_display_flush(s->wl_dpy);
++    return 1;
++}
+ 
+ static bool wayland_transform_swaps_axes(int32_t tr) {
+     switch (tr) {
+diff -urN ui.a/linux/wgpu_linux.c ui.b/linux/wgpu_linux.c
+--- ui.a/linux/wgpu_linux.c	2026-12-28 14:24:49.248346980 -0800
++++ ui.b/linux/wgpu_linux.c	2026-12-28 14:27:39.584859718 -0800
+@@ -397,7 +397,23 @@
+ 
+ // wgpu returns a handle even when it could not make the object, and submitting one aborts; only the
+ // error scopes tell. It may report running out of memory as either kind.
++//
++// The scopes are the device's, not the thread's: an error of whoever else draws on this device would be taken for ours. So
++// both hold this lock from push to pop.
++static pthread_mutex_t g_scope_mu;
++static pthread_once_t  g_scope_once = PTHREAD_ONCE_INIT;
++static void scope_mu_init(void) {
++    pthread_mutexattr_t a;
++    pthread_mutexattr_init(&a);
++    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
++    pthread_mutex_init(&g_scope_mu, &a);
++    pthread_mutexattr_destroy(&a);
++}
++void blood_linux_gpu_lock(void) { pthread_once(&g_scope_once, scope_mu_init); pthread_mutex_lock(&g_scope_mu); }
++void blood_linux_gpu_unlock(void) { pthread_mutex_unlock(&g_scope_mu); }
++
+ static void push_scopes(UiGpu *g) {
++    blood_linux_gpu_lock();
+     wgpuDevicePushErrorScope(g->device, WGPUErrorFilter_Validation);
+     wgpuDevicePushErrorScope(g->device, WGPUErrorFilter_OutOfMemory);
+ }
+@@ -411,6 +427,7 @@
+     pop.userdata2 = g;
+     wgpuDevicePopErrorScope(g->device, pop);
+     wgpuDevicePopErrorScope(g->device, pop);
++    blood_linux_gpu_unlock();
+     if (is_device_lost(g)) *failed = true;
+ }
+ 
+@@ -737,6 +754,22 @@
+     pthread_mutex_unlock(&g_instance_mu);
+ }
+ 
++// The device of the newest window, for pictures that are drawn elsewhere and shown there.
++static pthread_mutex_t g_newest_mu = PTHREAD_MUTEX_INITIALIZER;
++static UiGpu          *g_newest;
++// 1 and a reference to each, or 0 without a window.
++uint64_t blood_linux_gpu(WGPUDevice *device, WGPUQueue *queue) {
++    pthread_mutex_lock(&g_newest_mu);
++    UiGpu *g = g_newest;
++    bool ok = g && !is_device_lost(g);
++    if (ok) {
++        wgpuDeviceAddRef(*device = g->device);
++        wgpuQueueAddRef(*queue = g->queue);
++    }
++    pthread_mutex_unlock(&g_newest_mu);
++    return ok;
++}
++
+ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
+     UiGpu *g = calloc(1, sizeof(UiGpu));
+     if (!g) return NULL;
+@@ -820,6 +853,9 @@
+     dw->lost = device_lost_retain(g->device_lost);
+     WGPUDeviceDescriptor ddesc = WGPU_DEVICE_DESCRIPTOR_INIT;
+     ddesc.requiredLimits = &want;
++    // For whoever draws pictures on this device and must know how long the GPU took.
++    WGPUFeatureName timing = WGPUFeatureName_TimestampQuery;
++    if (wgpuAdapterHasFeature(g->adapter, timing)) { ddesc.requiredFeatures = &timing; ddesc.requiredFeatureCount = 1; }
+     ddesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+     ddesc.deviceLostCallbackInfo.callback = on_device_lost;
+     ddesc.deviceLostCallbackInfo.userdata1 = g->device_lost;
+@@ -853,6 +889,9 @@
+         ui_gpu_destroy(g);
+         return NULL;
+     }
++    pthread_mutex_lock(&g_newest_mu);
++    g_newest = g;
++    pthread_mutex_unlock(&g_newest_mu);
+     return g;
+ }
+ 
+@@ -994,6 +1033,30 @@
+     return image ? image : slot + 1;
+ }
+ 
++// Shows a texture of this device in an external slot. Nothing is copied: whoever drew it must be done with it, and leave
++// it alone while it shows.
++bool ui_gpu_bind_external(UiGpu *g, uint32_t image, void *texture) {
++    WGPUTexture tex = texture;
++    uint32_t slot = image_index(image);
++    if (!g || !g->device || is_device_lost(g) || !tex || slot == UINT32_MAX || slot < MAX_IMAGES) return false;
++    bool failed = false;
++    push_scopes(g);
++    Image im = { .tex = tex, .view = wgpuTextureCreateView(tex, NULL) };
++    wgpuTextureAddRef(tex);
++    WGPUBindGroupEntry be[2];
++    memset(be, 0, sizeof(be));
++    be[0].binding = 0; be[0].textureView = im.view;
++    be[1].binding = 1; be[1].sampler = g->linear;
++    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
++    bgd.layout = g->image_bgl; bgd.entryCount = 2; bgd.entries = be;
++    im.group = im.view ? wgpuDeviceCreateBindGroup(g->device, &bgd) : NULL;
++    pop_scopes(g, &failed);
++    if (failed || !im.group) { drop_image(&im); return false; }
++    drop_image(&g->images[slot]);
++    g->images[slot] = im;
++    return true;
++}
++
+ void ui_gpu_release_image(UiGpu *g, uint32_t image) {
+     uint32_t slot = image_index(image);
+     if (g && slot != UINT32_MAX) drop_image(&g->images[slot]);
+@@ -1940,6 +2003,9 @@
+ 
+ void ui_gpu_destroy(UiGpu *g) {
+     if (!g) return;
++    pthread_mutex_lock(&g_newest_mu);
++    if (g_newest == g) g_newest = NULL;
++    pthread_mutex_unlock(&g_newest_mu);
+     // Let every submitted frame finish before its buffers and textures go away.
+     if (g->device && !is_device_lost(g)) wgpuDevicePoll(g->device, true, NULL);
+     // The swapchain is the device's and the queue's: unconfigure it before either is released, or
+@@ -2558,16 +2624,47 @@
+     const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
+     const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
+     double w_px = 0.0;
++    // What the face lacks is measured in the faces it is drawn in (see shape() in text_linux.c).
++    struct { uint32_t a, b; } gaps[32];
++    uint32_t gap_n = 0;
++    bool rtl = HB_DIRECTION_IS_BACKWARD(hb_buffer_get_direction(g_measure.buf));
+     for (unsigned int i = 0; i < count; i++) {
+-        if (info[i].codepoint == 0u && fb && fb->used) {
+-            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
+-            if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
+-                w_px += (double)fb->ft->glyph->advance.x / 64.0;
++        if (info[i].codepoint == 0u && gap_n < 32u) {
++            unsigned int j = i + 1u;
++            while (j < count && info[j].codepoint == 0u) j++;
++            uint32_t a = rtl ? info[j - 1u].cluster : info[i].cluster;
++            uint32_t b = rtl ? (i > 0u ? info[i - 1u].cluster : (uint32_t)text_len) : (j < count ? info[j].cluster : (uint32_t)text_len);
++            if (a < b) {
++                gaps[gap_n].a = a; gaps[gap_n++].b = b;
++                i = j - 1u;
+                 continue;
+             }
+         }
+         w_px += (double)pos[i].x_advance / 64.0;
+     }
++    for (uint32_t k = 0; k < gap_n; k++) {
++        UiTextSeg segs[UI_TEXT_SEGS];
++        fb = ui_measure_get_sized_locked(&g_measure.fallback, px_q4);
++        uint32_t n = ui_text_split(fb ? fb->ft : NULL, text, gaps[k].a, gaps[k].b, segs);
++        for (uint32_t q = 0; q < n; q++) {
++            MeasureFaceFile extra;
++            const MeasureFaceFile *from = segs[q].extra == UI_TEXT_FALLBACK ? &g_measure.fallback : NULL;
++            if (segs[q].extra >= 0) {
++                memset(&extra, 0, sizeof(extra));
++                extra.set = ui_text_extra(segs[q].extra, extra.path, sizeof(extra.path), &extra.face_ix);
++                extra.path_hash = ui_measure_fnv1a((const uint8_t *)extra.path, strlen(extra.path));
++                from = &extra;
++            }
++            MeasureSizedFont *own = from ? ui_measure_get_sized_locked(from, px_q4) : NULL;
++            if (!own) { w_px += 0.25 * (double)px_q4 * 0.25; continue; }
++            hb_buffer_clear_contents(g_measure.buf);
++            hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, segs[q].a, (int)(segs[q].b - segs[q].a));
++            hb_buffer_guess_segment_properties(g_measure.buf);
++            hb_shape(own->hb, g_measure.buf, NULL, 0);
++            pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
++            for (unsigned int i = 0; i < count; i++) w_px += (double)pos[i].x_advance / 64.0;
++        }
++    }
+     float out_pt = w_px > 0.0 ? (float)(w_px / (double)sc) : 0.0f;
+     if (cacheable) {
+         ui_measure_width_store(

@@ -10,6 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."; root=$PWD
 export PATH="$HOME/.blood/bin:$PATH"
 tree=out/linux/tree; new=out/linux/tree.new; deps=out/linux/deps; wgpu=$deps/wgpu-native
+mkdir -p out/linux; exec 9> out/linux/lock; flock 9 # two at a time would build one tree
 [ "$(uname -sm)" = "Linux x86_64" ] || { echo "this is for Linux on x86_64"; exit 1; }
 command -v blood > /dev/null || { echo "Blood 0.0.23 is needed: https://github.com/anomalyco/blood"; exit 1; }
 case "$(blood --version)" in *0.0.23*) ;; *) echo "Blood 0.0.23 is needed, this is $(blood --version)"; exit 1;; esac
@@ -29,7 +30,8 @@ for p in $names; do [ -d "$store/${p#*=}" ] || { blood pkg fetch; break; }; done
 
 rm -rf $new; mkdir -p $new
 git ls-files -co --exclude-standard | grep -Ev '^(docs|linux|app/panel|visuals/page|visuals/metal)/' | while read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | tar --null -T - -cf - | tar -xf - -C $new
-mkdir -p $new/visuals/metal; cp visuals/linux/* $new/visuals/metal/
+mkdir -p $new/visuals/metal; cp visuals/linux/* visuals/metal/metal_tests.blood $new/visuals/metal/
+mkdir -p $new/visuals/metal/third_party/webgpu $new/visuals/metal/lib; cp $wgpu/include/webgpu/*.h $new/visuals/metal/third_party/webgpu/; cp $wgpu/lib/libwgpu_native.so $new/visuals/metal/lib/
 for p in $names; do
   at="$new/${p%%=*}"; mkdir -p "$at"; cp -r "$store/${p#*=}/." "$at"; chmod -R u+w "$at"
   find "$at" -name '*_tests.blood' -delete; sed -i '/test_deps:/d; /marks: \[.*\.Test/d; s/, exclude: \["[^]]*_tests.blood"\]//' "$at/package.blood"
@@ -43,7 +45,7 @@ rm $new/package.lock
 
 ui=$new/pkg/ui
 mkdir -p $ui/linux/third_party/webgpu; cp $wgpu/include/webgpu/*.h $ui/linux/third_party/webgpu/
-[ -s linux/ui.patch ] && patch -s -d $ui -p1 < linux/ui.patch
+patch -s -d $ui -p1 < linux/ui.patch; cp linux/signs_linux.h $ui/linux/
 mkdir $ui/linux/lib; cp $wgpu/lib/libwgpu_native.so $ui/linux/lib/
 sed -i "s|ld_flags: .\"-L/usr/local/lib\", \"-Wl,-rpath,/usr/local/lib\".|lib_dirs: [\"linux/lib\"]|; s|\"-I/usr/local/include\"|\"-DUI_LINUX_HAS_WGPU=1\"|" $ui/package.blood
 
