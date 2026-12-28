@@ -481,7 +481,12 @@ fn speaker_told(c: &serde_json::Value) {
 }
 fn speaker_in(cl: &mut p::connect::Cluster) {
     use p::connect::*;
-    let s = SPEAKER.lock().unwrap(); let mut d = DeviceInfo::new(); d.name = "A Speaker".into(); d.device_id = "speaker-1".into(); d.volume = s.volume; d.device_type = p::devices::DeviceType::SPEAKER.into();
+    let s = SPEAKER.lock().unwrap(); let mut d = DeviceInfo::new(); d.device_id = "speaker-1".into();
+    // As many real ones do: the address for a name, and the name among the aliases. FAKE_SPEAKER_BARE=1: only make and model.
+    d.name = "speaker-1".into(); d.brand = "Acme".into(); d.model = "Box 2".into();
+    if flag("FAKE_SPEAKER_BARE") == 0 {
+        for (i, n, g) in [(2, "A Group", true), (1, "A Speaker", false)] { let mut a = p::devices::DeviceAlias::new(); a.id = i; a.display_name = n.into(); a.is_group = g; d.device_aliases.insert(i.to_string().into(), a); }
+    } d.volume = s.volume; d.device_type = p::devices::DeviceType::SPEAKER.into();
     cl.device.insert("speaker-1".into(), d);
     if !s.now.is_empty() {
         cl.active_device_id = "speaker-1".into(); let ps = cl.player_state.mut_or_insert_default();

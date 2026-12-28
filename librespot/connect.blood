@@ -101,6 +101,39 @@ priv fn read_playing(b: [u8]) -> Playing fails { Error } {
     p
 }
 
+/// What a device is called. Many loudspeakers send no name, or their address for it; the name that the person gave is then
+/// one of its aliases, of which a group of loudspeakers is one too. At the last its make and model.
+priv fn name_of(info: [u8], id: str) -> str fails { Error } {
+    let (name, brand, model, chosen) = ("", "", "", 0u64)
+    let others: Vec<(u64, bool, str)> = []
+    for q in parts(info, DOING_DEVICES)? {
+        let d = cut(info, q)
+        match q.n {
+            3 => { name = words(d) },
+            14 => { brand = words(d) },
+            15 => { model = words(d) },
+            19 => { chosen = q.value },
+            20 => {
+                let (nth, group, called) = (0u64, false, "")
+                let alias = deep(d, [2], DOING_DEVICES)?
+                for a in parts(alias, DOING_DEVICES)? {
+                    if a.n == 1 { nth = a.value }
+                    if a.n == 2 { called = words(cut(alias, a)) }
+                    if a.n == 3 { group = a.value != 0 }
+                }
+                if !called.is_empty() { others.push((nth, group, called)) }
+            },
+            _ => {},
+        }
+    }
+    if chosen != 0 { for (nth, _, called) in others { if nth == chosen { return called.clone() } } }
+    if !name.is_empty() && name != id { return name }
+    for (_, group, called) in others { if !group { return called.clone() } }
+    if others.len() > 0 { return others[0].2.clone() }
+    let made = "$brand $model".trim()
+    if made.is_empty() { name } else { made }
+}
+
 priv fn read_cluster(b: [u8]) -> Cluster fails { Error } {
     let c = Cluster {}
     for f in parts(b, DOING_DEVICES)? {
@@ -112,9 +145,9 @@ priv fn read_cluster(b: [u8]) -> Cluster fails { Error } {
             let one = Device { id: words(deep(d, [1], DOING_DEVICES)?), name: "", kind: "device", active: false, volume: 0, is_me: false }
             for q in parts(info, DOING_DEVICES)? {
                 if q.n == 2 { one.volume = percent_of(q.value) }
-                if q.n == 3 { one.name = words(cut(info, q)) }
                 if q.n == 7 { one.kind = kind_word(q.value) }
             }
+            one.name = name_of(info, one.id)?
             c.devices.push(move one)
         }
     }
