@@ -38,6 +38,10 @@ From then on it opens like any other app. After an update, macOS will ask for st
 
 To check the download: `shasum -a 256 -c Bloodify-0.2.2-arm64.dmg.sha256`
 
+## On Linux
+
+This branch also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh` builds it and installs it for you alone. ⌘ is Ctrl there. [PORT-OMARCHY.md](PORT-OMARCHY.md) tells what works and what was tested.
+
 ## What it does
 
 ![A playlist](docs/playlist.jpg)
