@@ -55,13 +55,14 @@ fn State.solo_on_(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.solo_ready(mut cmds)
         }
         .SoloUse(on) => if on && !s.solo.done { s.solo_on_(.SoloOpen, mut cmds) } else if on != s.solo.on {
-            let was = s.play.on
+            // What another device plays goes on there.
+            let was = s.play.on && !s.is_far()
             s.solo.on = on
             // The song goes on where it was, in the other player.
             if s.play.song is .Some(_) && was && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
             if !on {
                 s.solo_asks.push(.Off)
-                if !was && s.solo.now { s.play.trouble = " " }
+                if !was && s.solo.now && !s.is_far() { s.play.trouble = " " }
             }
         }
         .SoloRekey => {
@@ -69,7 +70,7 @@ fn State.solo_on_(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.solo.rekey = true
         }
         .SoloRemove => {
-            if s.solo.now {
+            if s.solo.now && !s.is_far() {
                 s.play.on = false
                 s.play.loading = false
             }
@@ -109,7 +110,7 @@ priv fn State.solo_ready(mut s: State, mut cmds: ui.Cmds<Msg>) {
         s.solo.open = false
         s.say(if s.solo.settled is .No { "Playing through Spotify's player, without visualizers and equalizer" } else { "Playing through Spotify's player" }, .Plain, mut cmds)
     }
-    if s.play.song is .Some(_) && !s.play.on && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
+    if !s.is_far() && s.play.song is .Some(_) && !s.play.on && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
 }
 
 /// Of the orders those that are Soloist's: Spotify's songs while it is in use. Files of this Mac stay with the player here.

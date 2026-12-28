@@ -407,6 +407,7 @@ pub fn connect(w: &World, c: &mut TcpStream, method: &str, path: &str, h: &HashM
         let mut cl = Cluster::new(); let mut phone = DeviceInfo::new(); phone.name = "A Phone".into(); phone.device_id = "phone-1".into(); phone.volume = 32768; phone.device_type = p::devices::DeviceType::SMARTPHONE.into();
         cl.device.insert("phone-1".into(), phone); let me = info.device_id.clone(); cl.device.insert(me.clone(), info.unwrap());
         if active { cl.active_device_id = me; cl.player_state = state } else { cl.active_device_id = "phone-1".into(); let ps = cl.player_state.mut_or_insert_default(); ps.is_playing = true; ps.context_uri = "spotify:playlist:37i9dQZF1DXbIbVYph0Zr5".into(); ps.duration = 61001; ps.position_as_of_timestamp = 1234; ps.track.mut_or_insert_default().uri = song(1); }
+        if flag("FAKE_SPEAKER") > 0 { cl.device.remove("phone-1"); speaker_in(&mut cl); }
         reply(c, 200, "", &cl.write_to_bytes().unwrap())?;
         if flag("FAKE_PUSH") > 0 && w.nth("push") == 0 {
             let m = mine(); w.someone_else(Some(&m)); w.tell_list(Some(&m)); w.tell_list(None); w.tell_set("collection", &song(9), true); w.tell_set("artist", &format!("spotify:artist:{}", b62(&gid(111))), false);
@@ -433,10 +434,75 @@ pub fn connect(w: &World, c: &mut TcpStream, method: &str, path: &str, h: &HashM
             Err(e) => w.say(format!("a command librespot can't read: {e}")),
             Ok(_) => {}
         }
+        if flag("FAKE_SPEAKER") > 0 && path.ends_with("/to/speaker-1") {
+            if flag("FAKE_SPEAKER") == 2 { w.say("SPEAKER refuses".into()); return reply(c, 404, "", b"") }
+            speaker_told(&v["command"]); speaker_says(w);
+        }
         if let Ok(f) = std::env::var("FAKE_BRIDGE") { let _ = std::fs::write(format!("{f}.new"), body); let _ = std::fs::rename(format!("{f}.new"), f); }
+    }
+    if flag("FAKE_SPEAKER") > 0 && path.starts_with("connect-state/v1/connect/volume/") && path.ends_with("/to/speaker-1") {
+        let v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+        SPEAKER.lock().unwrap().volume = v["volume"].as_u64().unwrap_or(0) as u32; speaker_says(w);
     }
     w.say(format!("{line} {}", String::from_utf8_lossy(body)));
     reply(c, 200, "", b"")
+}
+
+// ---- FAKE_SPEAKER: a loudspeaker that does what it is told, and goes on by itself. Its songs last FAKE_SPEAKER_MS.
+struct Speaker { songs: Vec<String>, line: Vec<String>, at: usize, now: String, ms: u64, since: u64, on: bool, volume: u32, shuffle: bool, again: bool }
+static SPEAKER: Mutex<Speaker> = Mutex::new(Speaker { songs: vec![], line: vec![], at: 0, now: String::new(), ms: 0, since: 0, on: false, volume: 13107, shuffle: false, again: false });
+fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 }
+fn speaker_ms() -> u64 { let n = flag("FAKE_SPEAKER_MS") as u64; if n > 0 { n } else { 61001 } }
+impl Speaker {
+    fn place(&self) -> u64 { if self.on { self.ms + wall() - self.since } else { self.ms } }
+    fn put(&mut self, ms: u64, on: bool) { self.ms = ms; self.since = wall(); self.on = on }
+    fn next(&mut self) {
+        if !self.line.is_empty() { self.now = self.line.remove(0); self.put(0, true) }
+        else if self.at + 1 < self.songs.len() { self.at += 1; self.now = self.songs[self.at].clone(); self.put(0, true) }
+        else { self.at = 0; self.now = self.songs.first().cloned().unwrap_or_default(); self.put(0, false) }
+    }
+}
+fn speaker_told(c: &serde_json::Value) {
+    let mut s = SPEAKER.lock().unwrap(); let at = s.place();
+    match c["endpoint"].as_str().unwrap_or("") {
+        "play" => {
+            s.songs = c["context"]["pages"].as_array().into_iter().flatten().flat_map(|p| p["tracks"].as_array().cloned().unwrap_or_default()).map(|t| t["uri"].as_str().unwrap_or("").to_string()).collect();
+            let want = c["options"]["skip_to"]["track_uri"].as_str().unwrap_or("").to_string();
+            s.at = s.songs.iter().position(|x| *x == want).unwrap_or(0); s.now = s.songs.get(s.at).cloned().unwrap_or_default(); s.line.clear();
+            s.shuffle = c["options"]["player_options_override"]["shuffling_context"].as_bool().unwrap_or(s.shuffle); s.again = false;
+            s.put(c["options"]["seek_to"].as_u64().unwrap_or(0), true)
+        }
+        "pause" => s.put(at, false), "resume" => s.put(at, true), "seek_to" => { let on = s.on; s.put(c["value"].as_u64().unwrap_or(0), on) }
+        "skip_next" => s.next(), "skip_prev" => { if s.at > 0 { s.at -= 1 } s.now = s.songs.get(s.at).cloned().unwrap_or_default(); s.put(0, true) }
+        "add_to_queue" => { let u = c["track"]["uri"].as_str().unwrap_or("").to_string(); s.line.push(u) }
+        "set_options" => s.again = c["repeating_track"].as_bool().unwrap_or(false),
+        _ => {}
+    }
+}
+fn speaker_in(cl: &mut p::connect::Cluster) {
+    use p::connect::*;
+    let s = SPEAKER.lock().unwrap(); let mut d = DeviceInfo::new(); d.name = "A Speaker".into(); d.device_id = "speaker-1".into(); d.volume = s.volume; d.device_type = p::devices::DeviceType::SPEAKER.into();
+    cl.device.insert("speaker-1".into(), d);
+    if !s.now.is_empty() {
+        cl.active_device_id = "speaker-1".into(); let ps = cl.player_state.mut_or_insert_default();
+        ps.is_playing = true; ps.is_paused = !s.on; ps.duration = speaker_ms() as i64; ps.position_as_of_timestamp = s.ms as i64; ps.timestamp = s.since as i64; ps.track.mut_or_insert_default().uri = s.now.clone();
+    } else { cl.active_device_id = String::new(); cl.player_state = Default::default() }
+}
+fn speaker_says(w: &World) {
+    use p::connect::*;
+    let mut cu = ClusterUpdate::new(); speaker_in(cu.cluster.mut_or_insert_default());
+    { let s = SPEAKER.lock().unwrap(); w.say(format!("SPEAKER {} {} of {}, line {}, at {} on={} volume={} again={}", s.now, s.at, s.songs.len(), s.line.len(), s.ms, s.on, s.volume, s.again)); }
+    let t = json!({"type": "message", "method": "PUT", "headers": {"Transfer-Encoding": "gzip"}, "uri": "hm://connect-state/v1/cluster", "payloads": [STANDARD.encode(gzip(&cu.write_to_bytes().unwrap()))]}).to_string();
+    for s in w.sockets.lock().unwrap().iter() { let _ = frame(&mut s.lock().unwrap(), 1, t.as_bytes()); }
+}
+/// Looks after the end of the songs. FAKE_SPEAKER_HAND: ms after which somebody presses "next" on the speaker itself.
+pub fn speaker_lives(w: &World) {
+    let start = wall(); let hand = flag("FAKE_SPEAKER_HAND") as u64; let mut pressed = hand == 0;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let new = { let mut s = SPEAKER.lock().unwrap(); if s.on && s.place() >= speaker_ms() { if s.again { s.put(0, true) } else { s.next() } true } else if !pressed && s.on && wall() - start > hand { pressed = true; s.next(); true } else { false } };
+        if new { speaker_says(w) }
+    }
 }
 
 /// Gzip with stored blocks is gzip too.

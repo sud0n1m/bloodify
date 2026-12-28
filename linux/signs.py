@@ -32,6 +32,7 @@ SIGNS = {  # SF Symbols' name: Phosphor's, and its weight
     "speaker.wave.2.fill": ("speaker-high", "fill"), "square.grid.2x2": ("squares-four", "bold"), "square.grid.3x3": ("grid-nine", "bold"),
     "square.stack": ("stack", "bold"), "text.append": ("queue", "bold"), "text.badge.plus": ("list-plus", "bold"),
     "text.line.first.and.arrowtriangle.forward": ("text-indent", "bold"), "trash": ("trash", "bold"), "wifi.slash": ("wifi-slash", "bold"),
+    "desktopcomputer": ("desktop", "bold"), "hifispeaker": ("speaker-hifi", "bold"), "iphone": ("device-mobile", "bold"), "tv": ("television-simple", "bold"),
     "xmark": ("x", "bold"), "xmark.circle.fill": ("x-circle", "fill"),
 }
 FILES = {"bold": "bold/Phosphor-Bold.ttf", "fill": "fill/Phosphor-Fill.ttf"}

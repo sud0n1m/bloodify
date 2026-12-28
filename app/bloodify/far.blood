@@ -1,0 +1,409 @@
+/// Plays on another device of the person's, a loudspeaker or a television, by Spotify Connect. The songs go from Spotify to
+/// that device, not through here: it is sent the song and those that follow, and goes on by itself also when Bloodify is
+/// closed. The queue stays Bloodify's: what the device tells of its song is looked up there.
+namespace bloodify
+
+@derive(Eq, Show, bind.Pack)
+pub struct FarDevice {
+    pub id: str
+    pub name: str
+    pub kind: str = ""
+    pub active: bool = false
+    /// 0 to 1.
+    pub volume: f32 = 0.0
+}
+
+/// What a device plays, as Spotify told it last.
+@derive(bind.Pack)
+pub struct FarPlay {
+    pub on: str
+    pub song: Song
+    pub at_ms: u64 = 0
+    /// When it was there, in ms since 1970.
+    pub since_ms: i64 = 0
+    pub running: bool = false
+}
+
+/// The device that is chosen, as the window knows it. Times are `State.today_ms`.
+pub struct FarView {
+    pub all: Vec<FarDevice> = []
+    /// Its address, "" for this computer.
+    pub to: str = ""
+    pub name: str = ""
+    /// The list of them is open.
+    pub open: bool = false
+    /// The song in the bar is the one that is there; and whether it was started by somebody else.
+    pub now: bool = false
+    pub foreign: bool = false
+    /// It was told to play and hasn't yet; what it played before; and the song's address there, which may be another release.
+    pub waits: bool = false
+    pub before: str = ""
+    pub real: str = ""
+    /// What it has after this song, how many of those lie in its own queue, and of which state of ours that is true.
+    pub line: Vec<str> = []
+    pub queued: u64 = 0
+    pub mark: u64 = 0
+    /// Ours is another now: put right when it goes on to a wrong song.
+    pub stale: bool = false
+    /// It plays nothing of ours any more, and has to be told anew.
+    pub lost: bool = false
+    pub told: Option<FarPlay> = .None
+    pub fresh: bool = false
+    /// Until then what it tells may be older than what it was asked.
+    pub quiet: i64 = 0
+    pub at_ms: u64 = 0
+    pub at_since: i64 = 0
+    pub running: bool = false
+    pub once: bool = false
+    /// The slider's place for this computer, while it shows the device's.
+    pub own: f32 = 0.85
+    pub loud_known: bool = false
+    pub loud_quiet: i64 = 0
+    pub asks: Vec<librespot.Command> = []
+    /// To the device from before.
+    pub hush: str = ""
+}
+
+/// Spotify takes so many songs without a list.
+const FAR_MOST: u64 = 500
+const FAR_QUIET: i64 = 1500
+/// So near its end a song counts as over.
+const FAR_END: u64 = 5000
+
+pub fn State.is_far(s: State) -> bool { !s.far.to.is_empty() }
+
+/// The loudness of this computer, whatever the slider shows.
+pub fn State.own_volume(s: State) -> f32 { if s.is_far() { s.far.own } else { s.volume } }
+
+/// Why a song can't be played, "" if it can.
+pub fn State.barred(s: State, n: u32) -> str {
+    let x = s.lib.songs.get(n)
+    if !x.blocked.is_empty() { return x.blocked.clone() }
+    if s.is_far() && x.uri.starts_with("file:") { return "Files on $THIS can't play on ${s.far.name}" }
+    ""
+}
+
+priv fn State.far_line(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in s.queue.mine { if s.barred(e.song).is_empty() { out.push(s.lib.songs.get(e.song).uri.clone()) } }
+    for e in s.queue.rest { if s.barred(e.song).is_empty() { out.push(s.lib.songs.get(e.song).uri.clone()) } }
+    out
+}
+
+/// Changes when anything in line does.
+priv fn State.far_mark(s: State) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for e in s.queue.mine { h = (h ^ e.key).wrapping_mul(0x100000001b3) }
+    h = (h ^ 0xffff_ffff).wrapping_mul(0x100000001b3)
+    for e in s.queue.rest { h = (h ^ e.key).wrapping_mul(0x100000001b3) }
+    h
+}
+
+/// Chooses where the music plays; "" is here. What plays goes along.
+pub fn State.far_use(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    s.far.open = false
+    if id == s.far.to { return }
+    let had = s.is_far()
+    let (was, stuck, foreign) = (s.play.on || s.play.loading, !s.play.trouble.is_empty(), s.far.foreign)
+    let old = std.mem.replace(mut s.far, FarView {})
+    s.far.all = old.all.clone()
+    s.far.told = old.told.clone()
+    s.far.own = if had { old.own } else { s.volume }
+    s.halt = .None
+    s.ready = .None
+    s.playing = 0
+    s.play = Play { song: s.play.song, at_ms: s.play.at_ms }
+    if had && old.now && was && id.is_empty() { s.far.hush = old.to.clone() }
+    if !had { s.orders.push(.Stop) }
+    if id.is_empty() {
+        s.volume = s.far.own
+        s.muted = false
+        s.tell_volume()
+        // Where Spotify gives no songs to this computer it only stops there.
+        let may = s.solo.on || (if s.who is .In { name } { s.keys_for == number_of(name) } else { false })
+        if was && may && !foreign && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
+        return
+    }
+    s.far.to = id.clone()
+    s.far_loud()
+    for d in s.far.all { if d.id == id { s.far.name = d.name.clone() } }
+    let busy = if s.far.told is .Some(p) { p.on == id && p.running } else { false }
+    if (was || stuck && !busy) && !foreign && s.queue.now is .Some(e) && s.barred(e.song).is_empty() { s.start_at(e, s.play.at_ms, mut cmds) } else { s.far.fresh = busy }
+}
+
+/// The slider shows how loud the device is. It is never told a loudness that the person didn't choose for it.
+priv fn State.far_loud(mut s: State) {
+    if s.today_ms < s.far.loud_quiet { return }
+    for d in s.far.all { if d.id == s.far.to {
+        s.far.name = d.name.clone()
+        s.far.loud_known = true
+        if d.volume > 0.0 || !s.muted {
+            s.volume = d.volume
+            s.muted = false
+        }
+    } }
+}
+
+pub fn State.far_news(mut s: State, all: Vec<FarDevice>, play: Option<FarPlay>) {
+    s.far.all = all.clone()
+    s.far.told = play.clone()
+    s.far.fresh = s.is_far()
+    if s.is_far() { s.far_loud() }
+}
+
+pub fn State.far_failed(mut s: State, ticket: u64, play: bool, why: str, mut cmds: ui.Cmds<Msg>) {
+    if !s.is_far() { return }
+    if play {
+        if ticket != s.playing { return }
+        s.far.waits = false
+        s.far.lost = true
+        s.play.on = false
+        s.play.loading = false
+        s.play.trouble = "Not played"
+    }
+    s.far.fresh = true
+    s.say("${s.far.name}: $why", .Grave, mut cmds)
+}
+
+/// The place of the song there, by the clock.
+priv fn State.far_at(s: State) -> u64 {
+    let gone = if s.far.running { std.num.max(s.today_ms - s.far.at_since, 0).to_u64() } else { 0 }
+    let at = s.far.at_ms + gone
+    if s.song_now() is .Some(x) && x.ms > 0 { std.num.min(at, x.ms) } else { at }
+}
+
+priv fn State.far_stands(mut s: State, at_ms: u64, since: i64, running: bool) {
+    s.far.at_ms = at_ms
+    s.far.at_since = since
+    s.far.running = running
+}
+
+/// Every round of the window: what the device told is taken in, and the song's place goes on.
+pub fn State.far_look(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.is_far() { return }
+    if s.far.fresh && s.today_ms >= s.far.quiet {
+        s.far.fresh = false
+        s.stirs += 1
+        s.far_hear(mut cmds)
+    }
+    if s.far.now && !s.far.waits && s.playing != 0 { s.play.at_ms = s.far_at() }
+}
+
+priv fn State.far_hear(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let there = if s.far.told is .Some(p) { p.on == s.far.to } else { false }
+    if !there {
+        // Somebody plays elsewhere, or it was switched off.
+        if s.far.now && !s.far.waits {
+            s.far.lost = true
+            s.far_stands(s.far_at(), s.today_ms, false)
+            s.play.on = false
+            s.play.loading = false
+        }
+        return
+    }
+    let .Some(p) = s.far.told.clone() else { return }
+    let uri = p.song.uri.clone()
+    let mine = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+    let since = std.num.min(p.since_ms, s.today_ms)
+    if s.far.waits {
+        if uri != mine && (uri == s.far.before || !p.running) { return }
+        s.far.waits = false
+        s.far.real = uri
+        s.far_goes(p.at_ms, since, p.running)
+        return
+    }
+    if !s.far.now {
+        // Nothing of ours is there. What it plays shows here; what it only holds doesn't take the place of our song.
+        if !p.running && s.play.song is .Some(_) && uri != mine { return }
+        s.far.now = true
+        s.ticket += 1
+        s.playing = s.ticket
+        s.far.mark = s.far_mark()
+        s.far.line = s.far_line()
+        if uri == mine { s.far.real = uri } else { s.far_follow(p.song, false, mut cmds) }
+        if !s.far.waits { s.far_goes(p.at_ms, since, p.running) }
+        return
+    }
+    let over = s.play.on && !p.running && (if s.song_now() is .Some(x) { s.far_at() + FAR_END > x.ms } else { false })
+    if over {
+        // The end of what it had. It may show its first song again.
+        if s.queue.peek(false) is .Some(_) && !s.far.foreign { s.skip(false, mut cmds) } else {
+            s.play.on = false
+            s.far.lost = true
+            s.far_stands(0, s.today_ms, false)
+        }
+        return
+    }
+    if uri != s.far.real { s.far_follow(p.song, p.running, mut cmds) }
+    if !s.far.waits { s.far_goes(p.at_ms, since, p.running) }
+}
+
+priv fn State.far_goes(mut s: State, at_ms: u64, since: i64, running: bool) {
+    s.far.lost = false
+    s.far_stands(at_ms, since, running)
+    s.play.on = running
+    s.play.loading = false
+    s.play.trouble = ""
+    s.refused = 0
+    s.halt = .None
+}
+
+/// It has gone to another song: by itself, or because somebody pressed something there. `mend`: a wrong one is put right.
+priv fn State.far_follow(mut s: State, song: Song, mend: bool, mut cmds: ui.Cmds<Msg>) {
+    let uri = song.uri.clone()
+    // Songs that it wasn't sent stand between.
+    while s.queue.peek(true) is .Some(e) {
+        if s.barred(e.song).is_empty() { break }
+        s.queue.remove([e.key])
+    }
+    let next = s.queue.peek(true)
+    let same = if next is .Some(e) {
+        let x = s.lib.songs.get(e.song)
+        x.uri == uri || x.name == song.name && x.by == song.by
+    } else { false }
+    let to: Option<Entry> = .None
+    let back = false
+    if same { to = s.queue.next(true) } else if s.far.stale && mend && !s.far.foreign && next is .Some(_) {
+        s.skip(true, mut cmds)
+        return
+    } else {
+        for e in s.queue.mine { if to is .None && s.lib.songs.get(e.song).uri == uri { to = .Some(e) } }
+        for e in s.queue.rest { if to is .None && s.lib.songs.get(e.song).uri == uri { to = .Some(e) } }
+        if to is .Some(e) { to = s.queue.jump(e.key) } else if !s.far.foreign {
+            let was = s.queue.clone()
+            for _ in 0u64..5 {
+                let b = s.queue.back()
+                if b is .None { break }
+                if b is .Some(e) && s.lib.songs.get(e.song).uri == uri {
+                    to = b
+                    back = true
+                    break
+                }
+            }
+            if to is .None { s.queue = was }
+        }
+    }
+    if to is .None {
+        let n = s.lib.songs.put(song.clone())
+        s.queue.start("", "", [n], .Some(0))
+        s.queue.rest = []
+        to = s.queue.now
+        s.far.foreign = true
+        s.far.queued = 0
+    }
+    let .Some(e) = to else { return }
+    // What was before it in line is over there too.
+    let at = s.far.line.find_index({ x => x == uri || same })
+    if back {
+        // It has them before it again, as we do.
+        if !s.far.stale { s.far.line = s.far_line() }
+    } else if at is .Some(i) {
+        s.far.line = s.far.line.slice(i + 1, s.far.line.len())
+        s.far.queued = if s.far.queued > i + 1 { s.far.queued - i - 1 } else { 0 }
+    } else if s.far.foreign { s.far.line = [] }
+    s.far.real = uri
+    s.ticket += 1
+    s.playing = s.ticket
+    s.ready = .None
+    s.play = Play { song: .Some(e.song), on: s.play.on }
+    s.want_words()
+    s.prepare()
+}
+
+/// Of the orders those that are the device's: all, while one is chosen. What is left is for the players here.
+pub fn State.for_far(mut s: State, library: std.sync.Channel<ToLibrary>) {
+    if !s.far.hush.is_empty() {
+        let _ = library.try_send(.Far { to: s.far.hush.clone(), ticket: 0, what: .Pause })
+        s.far.hush = ""
+    }
+    if !s.is_far() { return }
+    // Nothing is opened here for it.
+    s.warm = ""
+    let out = std.mem.replace(mut s.far.asks, [])
+    let here: Vec<Order> = []
+    for o in std.mem.replace(mut s.orders, []) {
+        match o {
+            .Play { uri, from_ms, .. } => s.far_send(uri, from_ms, mut out)
+            .Pause => {
+                s.far_stands(s.play.at_ms, s.today_ms, false)
+                s.far.quiet = s.today_ms + FAR_QUIET
+                out.push(.Pause)
+            }
+            .Resume => if s.far.stale && !s.far.foreign || s.far.lost {
+                if s.song_now() is .Some(x) { s.far_send(x.uri.clone(), s.play.at_ms, mut out) }
+            } else {
+                s.far_stands(s.play.at_ms, s.today_ms, true)
+                s.far.quiet = s.today_ms + FAR_QUIET
+                out.push(.Resume)
+            }
+            .Seek(ms) => {
+                s.far_stands(ms, s.today_ms, s.far.running)
+                s.far.quiet = s.today_ms + FAR_QUIET
+                if !s.far.lost { out.push(.Seek(ms)) }
+            }
+            .Volume(_) => if s.far.loud_known {
+                s.far.loud_quiet = s.today_ms + 2 * FAR_QUIET
+                out.push(.Volume(if s.muted { 0 } else { std.f32.round(s.volume * 100.0).to_u32() }))
+            }
+            .Eq(_) => here.push(o.clone())
+            .Stop => if s.far.now { out.push(.Pause) } else { here.push(o.clone()) }
+            // What comes next it has already, or is told below.
+            .Ready { .. } | .NoNext => {}
+        }
+    }
+    if s.far.now {
+        let mark = s.far_mark()
+        if mark != s.far.mark {
+            s.far.mark = mark
+            s.far_relay(mut out)
+        }
+        let once = s.queue.repeat is .One
+        if once != s.far.once && !s.far.lost {
+            s.far.once = once
+            out.push(.Repeat { all: false, one: once })
+        }
+    }
+    s.orders = here
+    for what in move out { let _ = library.try_send(.Far { to: s.far.to.clone(), ticket: s.playing, what }) }
+}
+
+priv fn State.far_send(mut s: State, uri: str, at_ms: u64, mut out: Vec<librespot.Command>) {
+    let line = s.far_line()
+    let songs: Vec<str> = [uri.clone()]
+    for i in 0..std.num.min(line.len(), FAR_MOST - 1) { songs.push(line[i].clone()) }
+    s.far.before = if s.far.told is .Some(p) && p.on == s.far.to { p.song.uri.clone() } else { "" }
+    s.far.now = true
+    s.far.waits = true
+    s.far.foreign = false
+    s.far.stale = false
+    s.far.lost = false
+    s.far.once = false
+    s.far.real = uri.clone()
+    s.far.line = line
+    s.far.queued = 0
+    s.far.mark = s.far_mark()
+    s.far.quiet = 0
+    s.far_stands(at_ms, s.today_ms, false)
+    s.play.loading = true
+    out.push(.Play { context: "", songs, song: uri.clone(), index: 0, at_ms })
+}
+
+/// The line has changed here. Songs put into it at its end go into the device's own queue; anything else has no word
+/// there without a gap in the music, and waits for the song to end.
+priv fn State.far_relay(mut s: State, mut out: Vec<librespot.Command>) {
+    let want = s.far_line()
+    let had = s.far.line
+    if want == had {
+        s.far.stale = false
+        return
+    }
+    let mine = 0u64
+    for e in s.queue.mine { if s.barred(e.song).is_empty() { mine += 1 } }
+    let q = s.far.queued
+    let more = mine > q && mine - q <= 20 && want.len() == had.len() + mine - q && !s.far.stale && !s.far.lost && want.slice(0, q) == had.slice(0, q) && want.slice(mine, want.len()) == had.slice(q, had.len())
+    if more {
+        for i in q..mine { out.push(.Queue(want[i].clone())) }
+        s.far.queued = mine
+        s.far.line = want
+    } else if !s.far.foreign { s.far.stale = true }
+}

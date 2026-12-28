@@ -49,6 +49,40 @@ fn draw_choices(mut v: ui.View<Msg>, s: State, items: Vec<Choice>) {
     }
 }
 
+const FAR_W: f32 = 320.0
+
+/// Where the music can play: here, or on another device of the person's.
+fn draw_far(mut v: ui.View<Msg>, s: State) {
+    draw_behind(mut v, 0.0)
+    let some = !s.far.all.is_empty()
+    // One that is chosen stays in the list while it is away.
+    let gone = s.is_far() && !s.far.all.any({ d => d.id == s.far.to })
+    let rows = s.far.all.len() + 1 + (if gone { 1 } else { 0 })
+    let h = std.f32.min(46.0 + rows.to_f32() * 44.0 + 14.0 + (if some { 0.0 } else { 74.0 }), s.h - 40.0)
+    let x = std.f32.max(s.w - FAR_W - 18.0, 8.0)
+    float(mut v, "far", x, std.f32.max(s.h - (if s.stage { 96.0 } else { BAR_H + 8.0 }) - h, 8.0), FAR_W, h) { v =>
+        v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, top: 8.0, right: 6.0, bottom: 6.0 } }) { v =>
+            v.row("top", ui.Box { h: px(34.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { v => line(mut v, "t", "Play on", .Fill, type_of(14.0, HALF, DIM)) }
+            draw_far_row(mut v, s, "here", "desktopcomputer", if LINUX { "This computer" } else { "This Mac" }, "", !s.is_far(), "")
+            v.scroll("all", ui.Box { h: .Fill }) { v =>
+                if gone { draw_far_row(mut v, s, "gone", "hifispeaker", s.far.name, "not found", true, s.far.to) }
+                for d in s.far.all { draw_far_row(mut v, s, d.id, match d.kind { "computer" => "desktopcomputer", "phone" | "tablet" => "iphone", "tv" | "cast" | "dongle" | "console" => "tv", _ => "hifispeaker" }, d.name, if d.active && d.id != s.far.to { "playing" } else { "" }, d.id == s.far.to, d.id) }
+                if !some { v.col("none", ui.Box { pad: ui.Insets.xy(12.0, 8.0) }) { v => v.text("t", "No other device yet. Switch it on, and if it stays away, play something on it once from Spotify's own app.", v.style(type_of(13.5, REGULAR, FAINT))) } }
+            }
+        }
+    }
+}
+
+priv fn draw_far_row(mut v: ui.View<Msg>, s: State, key: str, sign: str, name: str, note: str, on: bool, id: str) {
+    v.row(key, ui.Box { h: px(44.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.08)) }) }) { v =>
+        v.on_click(.FarUse(id.clone()))
+        symbol(mut v, s.way(), "i", sign, 24.0, 18.0, 2, ink(if on { BRIGHT } else { DIM }))
+        line(mut v, "t", name, .Fill, type_of(15.0, if on { HALF } else { REGULAR }, if on { BRIGHT } else { TEXT }))
+        if !note.is_empty() { word(mut v, "n", note, type_of(13.0, REGULAR, FAINT)) }
+        if on { symbol(mut v, s.way(), "c", "checkmark", 18.0, 14.0, 2, ink(BRIGHT)) }
+    }
+}
+
 const ADDER_W: f32 = 360.0
 
 /// Where songs are saved, and where they could be: a tick puts them in, taking it away takes them out.
@@ -290,6 +324,7 @@ fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt) {
             v.row("more", ui.Box { h: px(20.0), gap: 18.0 }) { v =>
                 let quiet = type_of(14.0, MEDIUM, FAINT)
                 if no && !s.in_panel && !s.solo.on { words_button(mut v, "who", "Use another account", quiet, .HaltAccount) }
+                if no && !s.in_panel && !s.is_far() { words_button(mut v, "far", "Another device", quiet, .FarOpen) }
                 if no { words_button(mut v, "why", "Why?", quiet, .HaltWhy) }
                 words_button(mut v, "copy", if h.copied { "Copied" } else { "Copy details" }, quiet, .HaltDetails)
             }

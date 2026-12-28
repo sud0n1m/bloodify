@@ -71,6 +71,7 @@ pub fn run() {
     });
     println!("{} {}", w.http, w.ap); std::io::stdout().flush().unwrap();
     { let w = w.clone(); std::thread::spawn(move || for c in ap.incoming() { let w = w.clone(); std::thread::spawn(move || { let e = accesspoint(&w, c.unwrap()); if let Err(e) = e { w.say(format!("AP end: {e}")) } }); }); }
+    if flag("FAKE_SPEAKER") > 0 { let w = w.clone(); std::thread::spawn(move || crate::library::speaker_lives(&w)); }
     for c in http.incoming() { let w = w.clone(); std::thread::spawn(move || { let _ = web(&w, c.unwrap()); }); }
 }
 

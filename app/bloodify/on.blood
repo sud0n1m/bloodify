@@ -342,7 +342,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Undo => s.undo(false, mut cmds)
         .Redo => s.undo(true, mut cmds)
         .Close => {
-            if s.side_menu { s.side_menu = false } else if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { s.close_all() }
+            if s.far.open { s.far.open = false } else if s.side_menu { s.side_menu = false } else if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { s.close_all() }
             else if s.solo.open { s.solo_on_(.SoloClose, mut cmds) }
             else if s.halt is .Some(_) { s.happen(.HaltClose, mut cmds) }
             else if s.side_find { s.happen(.SideFind(false), mut cmds) }
@@ -446,6 +446,13 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.scroll_to(s.off())
             s.side_scroll = std.f32.min(s.side_scroll, s.side_most())
         }
+        .FarOpen => {
+            let open = s.far.open
+            if s.halt is .Some(_) { s.happen(.HaltClose, mut cmds) }
+            s.close_all()
+            s.far.open = !open && !s.in_panel && s.who is .In { .. }
+        }
+        .FarUse(id) => s.far_use(id, mut cmds)
         .Fullscreen => s.wishes.push(.Fullscreen)
         .Drag(twice) => s.wishes.push(if twice { .ZoomWindow } else { .DragWindow })
     }
@@ -535,6 +542,7 @@ priv fn State.browsed(mut s: State) {
 
 fn State.close_all(mut s: State) {
     s.side_menu = false
+    s.far.open = false
     s.adder = .None
     s.menu = .None
     s.palette = .None
@@ -614,8 +622,9 @@ priv fn State.find(mut s: State) {
 /// Puts an entry of the queue into the player.
 priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
     let song = s.lib.songs.get(e.song)
-    if !song.blocked.is_empty() {
-        let why = "${song.name}: ${song.blocked}"
+    let bar = s.barred(e.song)
+    if !bar.is_empty() {
+        let why = "${song.name}: $bar"
         s.say(why, .Grave, mut cmds)
         return
     }
@@ -633,6 +642,11 @@ priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
 
 /// Goes on to the next song that can be played.
 fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
+    // Somebody else's list plays there: only the device knows what comes next.
+    if s.far.now && s.far.foreign {
+        s.far.asks.push(.Next)
+        return
+    }
     for _ in 0..s.queue.len() + s.queue.context.len() + 1 {
         let .Some(e) = s.queue.next(asked) else {
             s.play.on = false
@@ -640,7 +654,7 @@ fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
             s.orders.push(.Stop)
             return
         }
-        if s.lib.songs.get(e.song).blocked.is_empty() {
+        if s.barred(e.song).is_empty() {
             s.start(e, mut cmds)
             return
         }
@@ -649,10 +663,14 @@ fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
 
 /// Goes back to the last song that can be played; where there is none, this one begins anew.
 priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.far.now && s.far.foreign {
+        s.far.asks.push(.Previous)
+        return
+    }
     let was = s.queue.clone()
     for _ in 0..s.queue.past.len() + s.queue.context.len() + 1 {
         let .Some(e) = s.queue.back() else { break }
-        if s.lib.songs.get(e.song).blocked.is_empty() {
+        if s.barred(e.song).is_empty() {
             s.start(e, mut cmds)
             return
         }
@@ -667,7 +685,7 @@ pub fn State.prepare(mut s: State) {
     s.queue.look_ahead()
     // What can't be played is passed over here already.
     while s.queue.peek(false) is .Some(e) {
-        if (s.queue.repeat is .One) || s.lib.songs.get(e.song).blocked.is_empty() { break }
+        if (s.queue.repeat is .One) || s.barred(e.song).is_empty() { break }
         s.queue.remove([e.key])
     }
     let .Some(e) = s.queue.peek(false) else {
@@ -713,7 +731,7 @@ fn State.start_at(mut s: State, e: Entry, at: u64, mut cmds: ui.Cmds<Msg>) {
 pub fn State.restored(s: State) -> Option<(str, u64)> {
     if s.playing != 0 { return .None }
     let .Some(x) = s.song_now() else { return .None }
-    if s.solo.on && !x.uri.starts_with("file:") { return .None }
+    if s.is_far() || s.solo.on && !x.uri.starts_with("file:") { return .None }
     if !x.blocked.is_empty() { return .None }
     .Some((x.uri.clone(), s.play.at_ms))
 }
@@ -745,6 +763,7 @@ pub fn place_of_loudness(gain: f32) -> f32 {
 /// What the player tells of its place counts only once it has obeyed the newest order: until then the place that was asked
 /// for stays, or a click on the line would jump there, back and there again.
 pub fn State.place_told(mut s: State, n: Now, sent: u64, t: u64) {
+    if s.is_far() { return }
     if n.nth != sent || !s.orders.is_empty() || n.ticket != s.playing || s.playing == 0 || s.play.loading { return }
     s.play.at_ms = n.ms + n.since(t) / 1_000_000
 }
@@ -784,7 +803,7 @@ priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mu
     s.queue.start(uri, name, songs, from)
     if s.queue.now is .Some(e) {
         // From the start of a list the first song that can be played begins; a chosen one says why it can't.
-        if at is .None && !s.lib.songs.get(e.song).blocked.is_empty() { s.skip(true, mut cmds) } else { s.start(e, mut cmds) }
+        if at is .None && !s.barred(e.song).is_empty() { s.skip(true, mut cmds) } else { s.start(e, mut cmds) }
     }
 }
 

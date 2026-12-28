@@ -71,6 +71,9 @@ priv fn plain(s: soloist.State) -> SoloState {
     }
 }
 
+/// How it is called among the devices of the account.
+const SOLO_NAME: str = "Bloodify"
+
 /// The next song goes to Soloist so long before the end: late, as it can't be taken back.
 const HAND_OVER: u64 = 12_000
 

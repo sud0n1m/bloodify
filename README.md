@@ -27,6 +27,8 @@ Bloodify finds out as you sign in, says so, and offers another way: **Settings �
 
 It needs Premium, takes some more memory, and Spotify may refuse single accounts there too.
 
+Or let a device play that Spotify gives songs to, such as a loudspeaker with Spotify Connect: press D and choose it.
+
 ## Install
 
 1. Download [`Bloodify-0.2.2-arm64.dmg`](https://github.com/awesamarth/bloodify/releases/latest), open it and drag Bloodify to Applications. (There is a zip too.)
@@ -55,9 +57,10 @@ This branch also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh
 - A ten-band equalizer with presets
 - Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
 - Media keys and Now Playing in Control Center
+- Play on another device of yours by Spotify Connect, a loudspeaker or a television, with Bloodify as its remote
 - Five visuals that follow the music, and your own: each is one small text file. They contain fast, flashing light
 
-It does not control or play on other devices, and it has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
+It has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
 
 ![The visualizer](docs/visualizer.jpg)
 
@@ -78,6 +81,7 @@ The library in these pictures is made up.
 | ⌘ F | find in this list |
 | V | the visualizer, and back |
 | L Q E P | lyrics, queue, equalizer, now playing |
+| D | play on another device |
 | S R M | shuffle, repeat, mute |
 | A | add the song to a playlist |
 | ⌘ N | new playlist |

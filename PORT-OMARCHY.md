@@ -48,6 +48,22 @@ and a patched copy of Blood's window toolkit (`linux/ui.patch`) are put in place
 5. MPRIS, one instance, portal, clipboard, XDG folders, keys (`d499c55`).
 6. Visuals shown inside the window, PulseAudio programs heard by the tap, installer (`03f8583`).
 7. Installed here and run once on the real desktop and sound card.
+8. Play on another device (Spotify Connect), below.
+
+## Playing on another device
+
+Not in upstream. Press D, or the loudspeaker sign in the player bar, and choose. Bloodify is the remote then: no song comes
+through this computer, so it also works for accounts that Spotify gives no songs to here.
+
+- The device gets the song and up to 499 that follow, and goes on by itself when Bloodify is closed.
+- The queue stays Bloodify's. Songs added at its end reach the device at once; any other change of the order is put right
+  when the next song begins.
+- The volume slider is the device's. This computer's own volume is kept apart, and comes back with it.
+- What somebody else starts there is shown, and next and previous are the device's own then.
+- The equalizer and the visuals don't work on its sound, and files on this computer can't go there.
+- Only devices that Spotify lists for the account are shown: switched on, and used with that account before.
+
+The code is `app/bloodify/far.blood`; the commands were in `librespot/connect.blood` already.
 
 ## Tests
 
@@ -60,10 +76,15 @@ Blood's suites on Linux:
 | soloist | 5 of 5 |
 | sound, sound/tone | 31 of 31, 4 of 4 |
 | visuals, visuals/metal (on the GPU) | 35 of 35, 9 of 9 |
-| app/wire, app/bloodify | 6 of 6, 54 of 54 |
-| app | 62 of 63; the other one tests the log of `app/engine`, which is not ported |
+| app/wire, app/bloodify | 6 of 6, 58 of 58 |
+| app | 66 of 67; the other one tests the log of `app/engine`, which is not ported |
 
+- One test in app/bloodify, "a file that is gone is told", also wants a local file to begin within 100 ms. Here that sometimes takes 100 to 190 ms, so it
+  fails now and then, before and after step 8 alike.
 - `librespot/fake/test.sh` against the pretended Spotify: every check ok, among them that an account without Premium is refused.
+- Another device: a loudspeaker in the pretended Spotify (`FAKE_SPEAKER=1`). Play, pause, resume, seek, volume, add to the queue, next,
+  a changed order, a song skipped on the loudspeaker itself, back to this computer, refused here and played there, a loudspeaker that
+  refuses, Bloodify opened again while it plays, and from a pretended Soloist to the loudspeaker and back.
 - `soloist/fake/test.sh` against a pretended Soloist: 20 of 20.
 - Spotify's own Linux archive of Soloist was downloaded and accepted by the installer code. It was not started.
 - In a sealed desktop (headless sway, own PipeWire, own D-Bus): window, local library with covers, playing, MPRIS, menus, keys,
@@ -77,6 +98,7 @@ Measured in the sealed desktop with a window of 1280 x 820 at scale 2: about 1 %
 ## Not verified
 
 - **Signing in to Spotify and playing its songs.** Only the pretended Spotify was used. The real one needs a Premium account's owner.
+- **A real device by Spotify Connect.** Only the pretended loudspeaker was used.
 - **Real Soloist** playing, and the visuals and equalizer listening to it. The tap was tried with other programs.
 - **The Mac build.** The Mac code paths were kept, but there was no Mac here to build them on.
 - Other distributions, compositors and graphics cards.

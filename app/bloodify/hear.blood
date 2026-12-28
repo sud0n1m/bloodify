@@ -26,7 +26,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
     match move n {
         .SignedIn { name } => {
             let of = number_of(name)
-            if !s.in_panel && !s.solo.done && s.keys_for != of && s.told_for != of { s.asks.push(.TryKeys) }
+            if !s.in_panel && !s.solo.done && !s.is_far() && s.keys_for != of && s.told_for != of { s.asks.push(.TryKeys) }
             s.who = .In { name }
             s.want_words()
             s.guest = false
@@ -39,6 +39,8 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.who = .Out
             s.keys_for = 0
             s.told_for = 0
+            s.volume = s.own_volume()
+            s.far = FarView {}
             s.orders.push(.Stop)
             s.play = Play {}
             s.queue = Queue {}
@@ -162,9 +164,11 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         .Dressed(xs) => for (uri, cover, of) in xs { s.lib.dress(uri, cover, of) }
         .LookTrouble(why) => s.looks.trouble = why
         .KeysGiven(yes) => if s.who is .In { name } {
-            if yes { s.keys_for = number_of(name) } else if !s.play.on && !s.solo.done && !s.solo.open && (s.halt is .None) { s.halt = .Some(Halt { refused: .Account, early: true }) }
+            if yes { s.keys_for = number_of(name) } else if !s.play.on && !s.solo.done && !s.solo.open && !s.is_far() && (s.halt is .None) { s.halt = .Some(Halt { refused: .Account, early: true }) }
         }
         .Solo { state, hears } => s.solo_news(state, hears, mut cmds)
+        .Far { devices, play } => s.far_news(devices, play)
+        .FarFailed { ticket, play, why } => s.far_failed(ticket, play, why, mut cmds)
         .SoloKeyBad => {
             s.solo.state = .NeedsKey
             s.solo.bad = "That doesn't look like a key. Copy the whole of it."
@@ -242,12 +246,12 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 }
             } else if s.ready is .Some((r, _)) && r == ticket { s.ready = .None }
         }
-        .Unplugged => {
+        .Unplugged => if !s.is_far() {
             s.play.on = false
             s.say("Paused: the headphones are gone", .Plain, mut cmds)
         }
         .Primed => {}
-        .Elsewhere(on) => s.play.on = on
+        .Elsewhere(on) => if !s.is_far() { s.play.on = on }
         .Thin(on) => {
             let is = on && s.play.on
             if is && !s.play.loading { s.play.waited = 0 }

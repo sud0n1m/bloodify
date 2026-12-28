@@ -355,7 +355,7 @@ pub fn Session.tell_device(mut s: Session, to: str, c: Command) needs { World } 
                 "{\"pages\":[{\"tracks\":[${std.text.join(["{\"uri\":${quoted(u)}}" for u in songs], ",")}]}],\"metadata\":{}}"
             } else { "{\"uri\":${quoted(context)},\"url\":${quoted("context://$context")},\"metadata\":{}}" }
             let skip = if !song.is_empty() { "\"track_uri\":${quoted(song)}" } else if index > 0 { "\"track_index\":$index" } else { "" }
-            "\"endpoint\":\"play\",\"context\":$where,\"play_origin\":{\"feature_identifier\":\"blood-music\"},\"options\":{\"license\":\"on-demand\",\"skip_to\":{$skip},\"player_options_override\":{}${if at_ms > 0 { ",\"seek_to\":$at_ms" } else { "" }}}"
+            "\"endpoint\":\"play\",\"context\":$where,\"play_origin\":{\"feature_identifier\":\"blood-music\"},\"options\":{\"license\":\"on-demand\",\"skip_to\":{$skip},\"player_options_override\":{\"shuffling_context\":false,\"repeating_context\":false,\"repeating_track\":false}${if at_ms > 0 { ",\"seek_to\":$at_ms" } else { "" }}}"
         },
     }
     // librespot drops a command without these.

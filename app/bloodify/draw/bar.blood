@@ -137,12 +137,13 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
                     } else {
                         line(mut v, "b", s.play.trouble, .Hug, type_of(14.0, REGULAR, BRIGHT))
                     }
+                    if s.is_far() { line(mut v, "on", "On ${s.far.name}", .Hug, type_of(12.5, MEDIUM, BRIGHT)) }
                 }
                 let on = if s.play.song is .Some(n) { s.lib.liked.contains(n) } else { false }
                 heart(mut v, look, s, "like", on, 36.0, 20.0, .LikeNow)
                 if !s.slim() { icon(mut v, s.way(), "add", "plus.circle", "Add to playlist", 36.0, 19.0, DIM, .Adder { songs: [s.play.song ?? 0], x: side - 60.0, y: s.h - BAR_H }) }
             } else {
-                line(mut v, "none", "Nothing plays yet", .Fill, type_of(14.5, REGULAR, FAINT))
+                line(mut v, "none", if s.is_far() { "Nothing plays on ${s.far.name} yet" } else { "Nothing plays yet" }, .Fill, type_of(14.5, REGULAR, FAINT))
             }
         }
         v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.RightClick { on: .Now, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
@@ -153,7 +154,7 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
         }
         v.row("more", ui.Box { w: px(side), gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { v =>
             // A narrow window has no room for it; the line above tells the place too.
-            if s.w >= 1200.0 && s.song_now() is .Some(song) {
+            if s.w >= 1240.0 && s.song_now() is .Some(song) {
                 if look.apart >= 2 { v.spacer("time", px(116.0), px(21.0)) } else {
                     let at = if s.play.held is .Some(x) { (x * song.ms.to_f32()).to_u64() } else { s.play.at_ms }
                     v.text_box("time", "${clock(at)} / ${clock(song.ms)}", px(116.0), px(21.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
@@ -164,6 +165,7 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
             switch(mut v, s.way(), "words", "quote.bubble", "Lyrics", lamp(s.right is .Lyrics), 36.0, 18.0, .Show(.Lyrics))
             switch(mut v, s.way(), "line", "queue", "Queue", lamp(s.right is .Queue), 36.0, 18.0, .Show(.Queue))
             icon(mut v, s.way(), "stage", "sparkles.tv", "Visualizer", 36.0, 18.0, DIM, .Stage(true))
+            if s.who is .In { .. } && !s.in_panel { switch(mut v, s.way(), "far", "hifispeaker", "Play on another device", lamp(s.is_far()), 36.0, 18.0, .FarOpen) }
             v.spacer("s2", px(6.0), px(1.0))
             icon(mut v, s.way(), "mute", if s.muted || s.volume == 0.0 { "speaker.slash.fill" } else if s.volume < 0.5 { "speaker.wave.1.fill" } else { "speaker.wave.2.fill" }, "Mute", 32.0, 16.0, DIM, .Mute)
             slider(mut v, s.way(), "volume", "Volume", if s.muted { 0.0 } else { s.volume }, 92.0) { x => .Volume(x) }

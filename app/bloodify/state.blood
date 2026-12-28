@@ -179,6 +179,9 @@ pub enum Msg {
     Retry
     Quit
     Resized { w: f32, h: f32, focused: bool, scale: f32 }
+    /// The list of devices, and one of them; "" is this computer.
+    FarOpen
+    FarUse(str)
     Fullscreen
     Drag(bool)
     Tick
@@ -482,6 +485,7 @@ pub struct State {
     pub toasts: Vec<Toast> = []
     pub halt: Option<Halt> = .None
     pub solo: SoloView = SoloView {}
+    pub far: FarView = FarView {}
     /// Of the account that gets song keys, and of the one that was told it gets none: a number made of its name.
     pub keys_for: u64 = 0
     pub told_for: u64 = 0
@@ -595,6 +599,10 @@ pub enum News {
     KeysGiven(bool)
     Solo { state: SoloState, hears: Hears }
     SoloKeyBad
+    /// The person's other devices, and what the one that plays is playing.
+    Far { devices: Vec<FarDevice>, play: Option<FarPlay> }
+    /// A device did not do what it was told; `play` if that was to play a song.
+    FarFailed { ticket: u64, play: bool, why: str }
     /// The made-up library, whole.
     Pretend
 }

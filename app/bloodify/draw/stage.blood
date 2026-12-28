@@ -14,6 +14,9 @@ fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
         if s.solo.now && s.solo.settled is .No && s.looks.trouble.is_empty() {
             v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Bloodify can't hear Spotify's player, so there is no picture. Settings has a way.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
         }
+        if s.far.now && s.looks.trouble.is_empty() {
+            v.col("far", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "The music plays on ${s.far.name}. Bloodify can't hear it, so the picture doesn't follow it.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+        }
         if !s.looks.trouble.is_empty() {
             v.col("bad", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
                 v.row("p", ui.Box { w: .Hug, pad: ui.Insets.xy(20.0, 12.0), style: v.style(ui.Style { radius: 12.0, bg: .Some(ink(0x0a0708, 0.88)) }) }) { v => v.text("t", s.looks.trouble, v.style(ui.Style { color: .Some(ink(BRIGHT)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }

@@ -533,3 +533,120 @@ test "a song that Soloist begins stays mute" {
     while std.Result.ok(solo.try_recv()) is .Some(m) { if m is .Player(.Order { o: .Volume(x), .. }) { loud = x } }
     assert loud == 0.0
 }
+
+/// Songs 0 to 5 as a list, a loudspeaker chosen for it, and the first of them playing there.
+priv fn afar(library: std.sync.Channel<ToLibrary>) -> State {
+    let s = State { today_ms: 1_000_000, who: .In { name: "you" }, volume: 0.9 }
+    let ns: Vec<u32> = []
+    for i in 0u64..6 { ns.push(s.lib.songs.put(Song { uri: "spotify:track:$i", name: "Song $i", by: "Somebody", ms: 100_000 })) }
+    let cmds = ui.Cmds.new<Msg>()
+    s.far_news([FarDevice { id: "box", name: "Box", kind: "speaker", volume: 0.2 }], .None)
+    on(mut s, .FarUse("box"), mut cmds)
+    s.queue.start("spotify:playlist:x", "X", ns, .Some(0))
+    if s.queue.now is .Some(e) { s.start_at(e, 0, mut cmds) }
+    let _ = sent(mut s, library)
+    box_tells(mut s, 0, 0, true)
+    s
+}
+
+priv fn box_tells(mut s: State, song: u64, at_ms: u64, running: bool) {
+    s.today_ms += 5000
+    let all = s.far.all.clone()
+    s.far_news(all, .Some(FarPlay { on: "box", song: Song { uri: "spotify:track:$song", name: "Song $song", by: "Somebody", ms: 100_000 }, at_ms, since_ms: s.today_ms, running }))
+    s.far_look(mut ui.Cmds.new<Msg>())
+}
+
+/// What the device is sent, in short.
+priv fn sent(mut s: State, library: std.sync.Channel<ToLibrary>) -> Vec<str> {
+    s.for_far(library)
+    // The rest is for the player here, which takes it at once.
+    s.orders = []
+    let out: Vec<str> = []
+    while std.Result.ok(library.try_recv()) is .Some(m) { if m is .Far { what, .. } {
+        out.push(match what { .Play { songs, at_ms, .. } => "play ${std.text.join([x.replace("spotify:track:", "") for x in songs], "")} $at_ms", .Pause => "pause", .Resume => "resume", .Next => "next", .Previous => "previous", .Seek(ms) => "seek $ms", .Volume(x) => "volume $x", .Queue(u) => "queue ${u.replace("spotify:track:", "")}", .Repeat { one, .. } => "once $one", .Shuffle(_) => "shuffle" })
+    } }
+    out
+}
+
+test "a device gets the song with those that follow, and the window goes along with it" {
+    let library: std.sync.Channel<ToLibrary> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move library)
+    let s = State { today_ms: 1_000_000, who: .In { name: "you" }, volume: 0.9 }
+    let cmds = ui.Cmds.new<Msg>()
+    // At the start its loudness isn't known: this computer's is never sent to it.
+    s.far.to = "box"
+    s.tell_volume()
+    assert sent(mut s, library).is_empty()
+    s = afar(library)
+    assert s.play.on && !s.play.loading && s.volume == 0.2 && s.own_volume() == 0.9
+    s.today_ms += 3000
+    s.far_look(mut cmds)
+    assert s.play.at_ms == 3000
+    box_tells(mut s, 1, 0, true)
+    assert s.queue.from == "spotify:playlist:x" && s.play.song == s.lib.songs.find("spotify:track:1")
+    // By hand two on, and one back.
+    box_tells(mut s, 3, 0, true)
+    assert s.queue.rest.len() == 2
+    box_tells(mut s, 2, 0, true)
+    assert s.play.song == s.lib.songs.find("spotify:track:2") && s.queue.from == "spotify:playlist:x"
+    on(mut s, .Toggle, mut cmds)
+    assert sent(mut s, library) == ["pause"] && !s.play.on
+    on(mut s, .Toggle, mut cmds)
+    on(mut s, .Volume(0.5), mut cmds)
+    assert sent(mut s, library) == ["resume", "volume 50"]
+}
+
+test "songs put in line go to the device; another order is put right at the next song" {
+    let library: std.sync.Channel<ToLibrary> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move library)
+    let s = afar(library)
+    let cmds = ui.Cmds.new<Msg>()
+    s.queue.add([4])
+    s.queue.add([5])
+    assert sent(mut s, library) == ["queue 4", "queue 5"]
+    box_tells(mut s, 4, 0, true)
+    assert s.queue.mine.len() == 1 && sent(mut s, library).is_empty()
+    s.queue.play_next([3])
+    assert sent(mut s, library).is_empty() && s.far.stale
+    // It goes on to 5, but 3 is wanted.
+    box_tells(mut s, 5, 0, true)
+    assert sent(mut s, library) == ["play 3512345 0"]
+    box_tells(mut s, 3, 0, true)
+    assert s.play.on && !s.play.loading
+    on(mut s, .Repeat, mut cmds)
+    on(mut s, .Repeat, mut cmds)
+    assert sent(mut s, library) == ["once true"]
+}
+
+test "what others play on the device shows, and next is the device's then; its own end is the end" {
+    let library: std.sync.Channel<ToLibrary> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move library)
+    let s = afar(library)
+    let cmds = ui.Cmds.new<Msg>()
+    box_tells(mut s, 77, 0, true)
+    assert s.far.foreign && s.queue.from == ""
+    if s.song_now() is .Some(x) { assert x.name == "Song 77" }
+    on(mut s, .Next, mut cmds)
+    assert sent(mut s, library) == ["next"]
+    let t = afar(library)
+    box_tells(mut t, 5, 99_000, true)
+    box_tells(mut t, 0, 0, false)
+    assert !t.play.on && t.play.song == t.lib.songs.find("spotify:track:5")
+    on(mut t, .Toggle, mut cmds)
+    assert sent(mut t, library)[0] == "play 5 0"
+}
+
+test "back to this computer its own loudness holds, and the device is told to pause" {
+    let library: std.sync.Channel<ToLibrary> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move library)
+    let s = afar(library)
+    let kept = s.saved()
+    assert kept.far == "box" && kept.volume > 0.89
+    on(mut s, .FarUse(""), mut ui.Cmds.new<Msg>())
+    assert sent(mut s, library) == ["pause"] && s.volume == 0.9 && !s.is_far()
+    // A file can't go there.
+    let n = s.lib.songs.put(Song { uri: "file:/a.mp3", name: "A", ms: 1000 })
+    assert s.barred(n).is_empty()
+    s.far.to = "box"
+    assert !s.barred(n).is_empty()
+}

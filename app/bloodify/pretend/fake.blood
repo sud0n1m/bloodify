@@ -10,6 +10,13 @@ pub layer VaultFile(move path: str): librespot.Vault needs { std.sys.Fs } {
     fn erase() fails { librespot.Error } { std.sys.Fs.remove(path) ?? {} }
 }
 
+/// Spotify is on this machine; a pretended Soloist beside it stays where it is.
+pub layer WebBridge(port: u64): librespot.Web needs { librespot.Web } {
+    fn start(r: librespot.Request) -> u64 { provide { librespot.Web.Local(port) } { librespot.Web.start(r) } }
+    fn talk(url: str) -> u64 { if url.starts_with("ws://") { librespot.Web.talk(url) } else { provide { librespot.Web.Local(port) } { librespot.Web.talk(url) } } }
+    ..
+}
+
 pub fn scene(name: str) -> Vec<(u64, Msg)> {
     match name {
         // 5,000 rows go by at 75 a second, for eight seconds.
@@ -41,6 +48,19 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         // Far on, then back to near the start: what was heard is loaded again.
         "backagain" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3500, .Seek(0.8)), (5500, .Seek(0.1))]
         "again" => [(2300, .Repeat), (2310, .Repeat), (2500, .PlayList { uri: LIKED, mixed: false }), (3500, .Seek(0.96))]
+        // On the pretended loudspeaker (FAKE_SPEAKER=1): everything the bar has, and a song put in line.
+        "far" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false }), (5500, .Toggle), (7500, .Toggle), (9500, .Seek(0.5)), (11_000, .Volume(0.3)), (12_000, .RightClick { on: .Row(2), x: 600.0, y: 500.0 }), (12_100, .Act(.InLine)), (13_500, .Next)]
+        // It goes on by itself; the menu stays open for the picture.
+        "farlist" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false })]
+        "farmenu" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false }), (5500, .FarOpen)]
+        // The order changes under way: put right at the next song.
+        "farmix" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false }), (4500, .RightClick { on: .Row(2), x: 600.0, y: 500.0 }), (4600, .Act(.PlayNext)), (4800, .RightClick { on: .Row(0), x: 600.0, y: 500.0 }), (4900, .Act(.PlayNext))]
+        // With Soloist in use: here, there, and here again.
+        "farsolo" => [(1500, .SoloOpen), (2500, .SoloText("a-made-up-key")), (4000, .SoloClose), (4500, .PlayList { uri: LIKED, mixed: false }), (7000, .FarUse("speaker-1")), (9500, .Volume(0.4)), (10_500, .FarUse(""))]
+        "farsoloon" => [(1500, .SoloOpen), (2500, .SoloText("a-made-up-key")), (4000, .SoloClose), (4500, .PlayList { uri: LIKED, mixed: false }), (7000, .FarUse("speaker-1"))]
+        "farhere" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false }), (6000, .FarUse(""))]
+        // Refused here, then sent there.
+        "farrefused" => [(2500, .PlayList { uri: LIKED, mixed: false }), (12_000, .FarUse("speaker-1"))]
         "stageoff" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3000, .Stage(true)), (6500, .Stage(false))]
         "settings" => [(2500, .PlayList { uri: LIKED, mixed: false }), (9000, .Go(.Settings))]
         "clear" => [(2500, .PlayList { uri: LIKED, mixed: false }), (9000, .Go(.Settings)), (9500, .ClearSongs)]
@@ -78,6 +98,6 @@ pub fn main() -> u8 {
         }
         mode.from_ms = std.num.parse_u64(std.sys.Env.var("FROM") ?? "") ?? 0
         if port != 0 { mode.config = librespot.Config { access_point_key: key } }
-        provide { librespot.Web.Local(port), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(std.sys.Env.var("LOUD") is .Some(_)) } { bloodify.run_app(mode, { _ms, _s => true }) }
+        provide { bloodify.WebBridge(port), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(std.sys.Env.var("LOUD") is .Some(_)) } { bloodify.run_app(mode, { _ms, _s => true }) }
     }
 }

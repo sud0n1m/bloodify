@@ -5,6 +5,8 @@ namespace bloodify
 pub enum ToLibrary {
     Ask(Ask)
     Errand(Errand)
+    /// Another device is to do something, for the playing `ticket`.
+    Far { to: str, ticket: u64, what: librespot.Command }
     /// The window has let go of these lists, and of the songs with these addresses.
     Forget { lists: Vec<str>, songs: Vec<str> }
     Quit
@@ -48,6 +50,8 @@ struct Desk {
     tried: Vec<str> = []
     refusals: u64 = 0
     try_since: u64 = 0
+    /// Another device plays: what it tells is wanted soon.
+    far: bool = false
 }
 
 /// What a playlist holds, as numbers made of its songs' addresses; `day` is when something was last added.
@@ -116,6 +120,10 @@ pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Cha
                 if x is .Errand(_) {
                     if move x is .Errand(e) { turn_away(e, deck, out) }
                     continue
+                }
+                if x is .Far { ticket, what, .. } {
+                    let _ = news.try_send(.FarFailed { ticket, play: what is .Play { .. }, why: "no connection to Spotify" })
+                    wake()
                 }
                 if x is .Ask(a) {
                     if a is .Change { ticket, .. } | .TakeBack { ticket, .. } {
@@ -194,6 +202,7 @@ priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channe
     s.listen()
     d.pending.push(.Ask(.Library))
     let ticked = std.sys.Clock.now()
+    let heard = ticked
     loop {
         // Everything that waits, without waiting.
         loop {
@@ -216,6 +225,9 @@ priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channe
                 let _ = news.try_send(.Offline(!up))
                 wake()
             }
+        }
+        if now - heard > d.beat() {
+            heard = now
             for e in s.events() { d.changed(mut s, e, news) }
             if news.len() > 0 { wake() }
         }
@@ -225,6 +237,13 @@ priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channe
             if x is .Ask(.SignOut) { return .SignedOut }
             match move x {
                 .Errand(e) => d.run(mut s, e, deck)
+                .Far { to, ticket, what } => {
+                    d.far = true
+                    try { s.tell_device(to, what)? } catch { e => {
+                        passed_over(e)
+                        let _ = news.try_send(.FarFailed { ticket, play: what is .Play { .. }, why: if e.is_passing() { "no connection to Spotify" } else { "it didn't take that. Is it switched on?" } })
+                    } }
+                }
                 .Ask(a) => d.answer(mut s, a, news)
                 .Forget { lists, songs } => d.forget(lists, songs)
                 .Quit => {}
@@ -260,7 +279,7 @@ priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channe
                 continue
             }
         }
-        let m = inbox.recv_timeout(1_000_000_000)
+        let m = inbox.recv_timeout(d.beat())
         if m is .Err(.Closed) { return .Quit }
         if move std.Result.ok(move m) is .Some(x) { d.pending.push(x) }
     }
@@ -318,7 +337,8 @@ priv fn Desk.pick(mut d: Desk) -> Option<ToLibrary> {
             if last_find is .Some(k) { last_find = .Some(k - 1) }
         } else { i += 1 }
     }
-    let at = d.pending.find_index({ x => x is .Errand(_) || x is .Quit }) ?? 0
+    d.only_last()
+    let at = d.pending.find_index({ x => x is .Errand(_) || x is .Far { .. } || x is .Quit }) ?? 0
     let x = (try d.pending.remove(at)).ok() ?? return .None
     .Some(x)
 }
@@ -1015,6 +1035,45 @@ priv fn Desk.take_back(mut d: Desk, mut s: librespot.Session, ticket: u64, of: u
     }
 }
 
+/// How long to wait between looks at what other devices tell.
+priv fn Desk.beat(d: Desk) -> u64 { if d.far { 250_000_000 } else { 1_000_000_000 } }
+
+/// Of the wishes to a device those that a later one makes pointless: every loudness but the last, all before another song.
+priv fn Desk.only_last(mut d: Desk) {
+    let (loud, song): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..d.pending.len() { if d.pending[i] is .Far { what, .. } {
+        if what is .Volume(_) { loud = .Some(i) }
+        if what is .Play { .. } { song = .Some(i) }
+    } }
+    if loud is .None && song is .None { return }
+    let i = d.pending.len()
+    while i > 0 {
+        i -= 1
+        let old = if d.pending[i] is .Far { what, .. } { if what is .Volume(_) { loud != .Some(i) } else { if song is .Some(k) { i < k } else { false } } } else { false }
+        if old { let _ = try d.pending.remove(i) }
+    }
+}
+
+/// Tells the window which devices there are and what plays on the one that does.
+priv fn Desk.devices(mut d: Desk, mut s: librespot.Session, news: std.sync.Channel<News>) needs { librespot.World } {
+    let all: Vec<FarDevice> = []
+    let on = ""
+    for x in s.devices() {
+        // Soloist, beside us, is this computer.
+        if x.is_me || x.name.is_empty() || x.name == SOLO_NAME { continue }
+        if x.active { on = x.id.clone() }
+        all.push(FarDevice { id: x.id.clone(), name: x.name.clone(), kind: x.kind.clone(), active: x.active, volume: x.volume.to_f32() / 100.0 })
+    }
+    let play: Option<FarPlay> = .None
+    if s.elsewhere() is .Some(p) && !on.is_empty() && !p.song.is_empty() {
+        try { d.learn(mut s, [p.song.clone()])? } catch { e => passed_over(e) }
+        let song = d.songs.get_cloned(p.song) ?? Song { uri: p.song.clone(), name: "A song", ms: p.ms }
+        play = .Some(FarPlay { on, song, at_ms: p.at_ms, since_ms: p.since_ms, running: p.running })
+    }
+    d.far = play is .Some(_)
+    let _ = news.try_send(.Far { devices: all, play })
+}
+
 /// Something changed on another device.
 priv fn Desk.changed(mut d: Desk, mut s: librespot.Session, e: librespot.Event, news: std.sync.Channel<News>) needs { librespot.World } {
     match e {
@@ -1032,7 +1091,8 @@ priv fn Desk.changed(mut d: Desk, mut s: librespot.Session, e: librespot.Event, 
         .Saved { uri, .. } => if uri.starts_with("spotify:track:") || uri.is_empty() {
             if !d.pending.any({ p => p is .Ask(.List(u)) && u == LIKED }) { d.pending.push(.Ask(.List(LIKED))) }
         } else { try { d.side(mut s, news)? } catch { x => passed_over(x) } }
-        .Devices | .Told(_) => {}
+        .Devices => d.devices(mut s, news)
+        .Told(_) => {}
     }
 }
 
