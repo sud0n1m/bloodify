@@ -68,13 +68,13 @@ fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
     let small = w == SIDE_SMALL
     let here = s.place.key()
     v.col("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x070505)) }) }) { v =>
-        v.col("nav", ui.Box { h: px(if small { 96.0 } else { 92.0 }), gap: 2.0, pad: ui.Insets { left: 10.0, top: 46.0, right: 10.0, bottom: 0.0 } }) { v =>
+        v.col("nav", ui.Box { h: px(LIGHTS + (if small { 60.0 } else { 56.0 })), gap: 2.0, pad: ui.Insets { left: 10.0, top: LIGHTS + 10.0, right: 10.0, bottom: 0.0 } }) { v =>
             draw_nav(mut v, s.way(), "home", "house.fill", "Home", s.place is .Home, small, .Home)
         }
         if small {
             v.row("tools", ui.Box { h: px(48.0), align: .Center, justify: .Center }) { v => icon(mut v, s.way(), "fold", "sidebar.left", "Your library", 42.0, 17.0, DIM, .SideSmall) }
         } else {
-            v.col("tools", ui.Box { h: px(s.side_top() - 92.0), pad: ui.Insets.xy(8.0, 0.0) }) { v => draw_side_head(mut v, s) }
+            v.col("tools", ui.Box { h: px(s.side_top() - LIGHTS - 56.0), pad: ui.Insets.xy(8.0, 0.0) }) { v => draw_side_head(mut v, s) }
         }
         let c = s.side_cells()
         let n = (s.shelf.len() + c.n - 1) / c.n

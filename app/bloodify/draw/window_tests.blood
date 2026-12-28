@@ -359,10 +359,10 @@ test "in the panel only keys that work there are named; the app names them all" 
     // The commands themselves are all there.
     assert commands(panel).len() == commands(app).len() && [h.label.clone() for h in commands(panel)] == [h.label.clone() for h in commands(app)]
     for label in ["New playlist", "Back", "Forward", "Settings"] { assert panel.key_here(key_of(label)).is_empty() && !app.key_here(key_of(label)).is_empty() }
-    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == "⌘K"
+    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == key_name("⌘K")
     for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Sliders", "The next visual", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_of(label) }
     // As Settings writes them.
-    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "⌘ ↑  ⌘ ↓" && app.key_here("⌘ K") == "⌘ K"
+    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "⌘ ↑  ⌘ ↓" && app.key_here("⌘ K") == key_name("⌘ K")
 }
 
 test "a line of the words breaks where it may, whole, and no row is wider than the panel" {

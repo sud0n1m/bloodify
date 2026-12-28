@@ -1053,7 +1053,7 @@ priv fn State.right_click(mut s: State, move on: Spot, x: f32, y: f32) {
             items.push(Choice { label: "View credits", symbol: "info.circle", act: .Credits })
             items.push(Choice { label: "Copy link", symbol: "link", act: .CopyLink, line: true })
         }
-        if d.songs.len() == 1 && local { items.push(Choice { label: "Show in the Finder", symbol: "folder", act: .Reveal, line: true }) }
+        if d.songs.len() == 1 && local { items.push(Choice { label: if LINUX { "Show in the file manager" } else { "Show in the Finder" }, symbol: "folder", act: .Reveal, line: true }) }
     }
     if items.is_empty() { return }
     s.drag = .None

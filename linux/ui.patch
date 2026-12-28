@@ -1,6 +1,6 @@
 diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
 --- ui.a/linux/shell_linux.c	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/shell_linux.c	2026-12-28 14:27:39.588072503 -0800
++++ ui.b/linux/shell_linux.c	2026-12-28 14:36:58.562065597 -0800
 @@ -1384,6 +1384,8 @@
      return true;
  }
@@ -41,7 +41,7 @@ diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
              if (isfinite(adv) && adv > side) pt = fit_pt * (side * 0.96f) / adv;
          }
          tr.size_milli = linux_pack_size_milli(pt);
-@@ -2269,7 +2274,38 @@
+@@ -2269,7 +2274,48 @@
      (void)host; (void)slot; (void)pixels; (void)pixels_len; (void)w; (void)h; (void)row_bytes; (void)order;
      return 0u;
  }
@@ -74,6 +74,16 @@ diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
 +    BORROW_SHELL(s, host);
 +    return s && !s->dead && ui_shell_core_is_visible(&s->core) && !s->frame_skipped;
 +}
++// Whether the keyboard is ours.
++uint64_t blood_linux_focused(uint64_t host) {
++    BORROW_SHELL(s, host);
++    return s && !s->dead && s->focused;
++}
++// The pointer goes until it is moved.
++uint64_t blood_linux_hide_pointer(uint64_t host) {
++    BORROW_SHELL(s, host);
++    return s && s->kind == UI_SURFACE_WAYLAND ? wayland_hide_pointer(s) : 0u;
++}
 +static void (*g_side_button)(uint32_t forward);
 +void blood_linux_on_side_button(void (*f)(uint32_t forward)) { g_side_button = f; }
 +UI_LINUX_INTERNAL void linux_side_button(bool forward) { if (g_side_button) g_side_button(forward); }
@@ -83,28 +93,30 @@ diff -urN ui.a/linux/shell_linux.c ui.b/linux/shell_linux.c
  uint64_t blood_ui_evict_icon(uint64_t host, const uint8_t *key, uint64_t key_len) {
 diff -urN ui.a/linux/shell_linux.h ui.b/linux/shell_linux.h
 --- ui.a/linux/shell_linux.h	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/shell_linux.h	2026-12-28 14:27:39.588788654 -0800
-@@ -148,6 +148,8 @@
++++ ui.b/linux/shell_linux.h	2026-12-28 14:36:58.562727001 -0800
+@@ -148,6 +148,9 @@
      struct wp_cursor_shape_device_v1 *cur_dev;
      uint32_t              cur_kind;
      uint32_t              ptr_serial;
 +    bool                  zoomed;
++    bool                  ptr_hidden; // until it moves
 +    uint32_t              press_serial; // of the last button that went down: moving the window asks for it
      bool                  ptr_inside;
      bool                  ptr_down;
      struct wl_output     *wl_out[MAX_OUTPUTS];
-@@ -325,6 +327,8 @@
+@@ -325,6 +328,9 @@
  UI_LINUX_INTERNAL bool     wayland_frame_ready(LinuxShell *s);
  UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
  UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
 +UI_LINUX_INTERNAL uint64_t wayland_move(LinuxShell *s, bool zoom);
++UI_LINUX_INTERNAL uint64_t wayland_hide_pointer(LinuxShell *s);
 +UI_LINUX_INTERNAL void linux_side_button(bool forward);
  UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
  UI_LINUX_INTERNAL uint64_t wayland_set_cursor(LinuxShell *s, uint32_t kind);
  UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);
 diff -urN ui.a/linux/text_linux.c ui.b/linux/text_linux.c
 --- ui.a/linux/text_linux.c	2026-12-28 14:24:49.248077715 -0800
-+++ ui.b/linux/text_linux.c	2026-12-28 14:27:39.586118402 -0800
++++ ui.b/linux/text_linux.c	2026-12-28 14:36:58.559409252 -0800
 @@ -12,6 +12,7 @@
  UI_LINUX_DEP_LIB("fontconfig");
  UI_LINUX_DEP_LIB("freetype");
@@ -409,7 +421,7 @@ diff -urN ui.a/linux/text_linux.c ui.b/linux/text_linux.c
  }
 diff -urN ui.a/linux/ui_linux.h ui.b/linux/ui_linux.h
 --- ui.a/linux/ui_linux.h	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/ui_linux.h	2026-12-28 14:27:39.585575261 -0800
++++ ui.b/linux/ui_linux.h	2026-12-28 14:36:58.558573980 -0800
 @@ -179,6 +179,19 @@
  // The atlas rows written since the last call, [*y0, *y1); false when there are none.
  bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
@@ -432,8 +444,18 @@ diff -urN ui.a/linux/ui_linux.h ui.b/linux/ui_linux.h
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
 --- ui.a/linux/wayland_linux.c	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/wayland_linux.c	2026-12-28 14:27:39.586970230 -0800
-@@ -572,7 +572,14 @@
++++ ui.b/linux/wayland_linux.c	2026-12-28 14:36:58.560837440 -0800
+@@ -566,13 +566,24 @@
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    if (s->ptr_hidden) {
++        s->ptr_hidden = false;
++        (void)apply_cursor(s, s->cur_kind);
++    }
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
+ // A press and a release carry the point they happened at, so the host can tell a click from a drag.
  static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
      (void)p; (void)t;
      LinuxShell *s = d;
@@ -449,11 +471,17 @@ diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
      if (button == 0x110u) {
          s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
          push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
-@@ -1296,6 +1303,23 @@
+@@ -1296,6 +1307,29 @@
      wl_display_flush(s->wl_dpy);
      return 1;
  }
 +
++UI_LINUX_INTERNAL uint64_t wayland_hide_pointer(LinuxShell *s) {
++    if (s->dead || !s->wl_ptr || !s->ptr_inside) return 0;
++    wl_pointer_set_cursor(s->wl_ptr, s->ptr_serial, NULL, 0, 0);
++    s->ptr_hidden = true;
++    return 1;
++}
 +// Lets the compositor move the window with the pointer, whose button is down; or fill the screen's free part with it.
 +UI_LINUX_INTERNAL uint64_t wayland_move(LinuxShell *s, bool zoom) {
 +    if (s->dead || !s->xdg_top || !s->wl_seat) return 0;
@@ -475,7 +503,7 @@ diff -urN ui.a/linux/wayland_linux.c ui.b/linux/wayland_linux.c
      switch (tr) {
 diff -urN ui.a/linux/wgpu_linux.c ui.b/linux/wgpu_linux.c
 --- ui.a/linux/wgpu_linux.c	2026-12-28 14:24:49.248346980 -0800
-+++ ui.b/linux/wgpu_linux.c	2026-12-28 14:27:39.584859718 -0800
++++ ui.b/linux/wgpu_linux.c	2026-12-28 14:36:58.557542511 -0800
 @@ -397,7 +397,23 @@
  
  // wgpu returns a handle even when it could not make the object, and submitting one aborts; only the

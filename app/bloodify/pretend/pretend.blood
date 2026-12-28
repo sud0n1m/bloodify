@@ -62,10 +62,10 @@ pub fn pretend_library() -> Library {
     for k in [2u64, 6, 0, 13] { side.push(Side { uri: "spotify:artist:p$k", name: BY_MADE[k].clone(), cover: pretend_cover(k * 3 + 1), added_ms: day - k.to_i64() * 1_700_000_000, played_ms: day - (k * 5 % 11).to_i64() * 70_000_000 }) }
     side.push(Side { uri: "spotify:show:p0", name: "The Loudness Wars", by: "Kid Crimson", cover: pretend_cover(8), added_ms: day - 3_000_000_000 })
     side.insert(0, Side { uri: LIKED, name: "Liked Songs", cover: LIKED, mine: true, pinned: 1 }) ?? {}
-    side.push(Side { uri: LOCAL, name: "On This Mac", cover: LOCAL })
+    side.push(Side { uri: LOCAL, name: HERE, cover: LOCAL })
     let _ = l.fresh_side(side)
     l.fresh(List { uri: LIKED, name: "Liked Songs", by: "you", rows: [Row { song: ((i * 31 + 2) % 5000).to_u32(), mark: "spotify:track:${1000000 + (i * 31 + 2) % 5000}", added_ms: day - i.to_i64() * 50_000_000 } for i in 0u64..412], total: 412, can_edit: true })
-    l.fresh(List { uri: LOCAL, name: "On This Mac", rows: [], total: 0 })
+    l.fresh(List { uri: LOCAL, name: HERE, rows: [], total: 0 })
     for k in 0u64..22 {
         let rows = [Row { song: s, mark: l.songs.get(s).uri.clone() } for s in 0u32..400 if l.songs.get(s).album_uri == "spotify:album:p$k"]
         let some = rows.slice(0, std.num.min(rows.len(), 12))

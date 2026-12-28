@@ -11,7 +11,7 @@ priv fn State.settle_rows(mut s: State, rows: Vec<Row>, songs: Vec<Song>) -> Vec
 pub fn State.side_here(mut s: State, move side: Vec<Side>) {
     side.retain { x => x.uri == LIKED || !x.cover.contains("/liked-songs/") }
     if !(s.who is .Guest) && !side.any({ x => x.uri == LIKED }) { side.insert(0, Side { uri: LIKED, name: "Liked Songs", cover: LIKED, mine: true, pinned: 1 }) ?? {} }
-    if !side.any({ x => x.uri == LOCAL }) { side.push(Side { uri: LOCAL, name: "On This Mac", cover: LOCAL }) }
+    if !side.any({ x => x.uri == LOCAL }) { side.push(Side { uri: LOCAL, name: HERE, cover: LOCAL }) }
     let bare = s.lib.fresh_side(side)
     if !bare.is_empty() { s.asks.push(.Dress(bare)) }
 }

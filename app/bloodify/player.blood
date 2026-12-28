@@ -621,7 +621,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
         librespot.Journal.note("+ the speaker does not start")
         d.playing = false
         d.opening = 0
-        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: "The Mac's sound output doesn't start", passing: true, refused: .No })
+        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: "$WHOLE's sound output doesn't start", passing: true, refused: .No })
     }
     if d.opening > 0 && heard > 0 {
         let by = std.sys.Clock.now() - heard * 1_000_000 / 441 * 10
@@ -630,7 +630,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
     }
     if (gone || error != 0) && d.playing && d.started {
         d.playing = false
-        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: "The Mac has no speaker to play on (error $error)", passing: true, refused: .No } })
+        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: "$WHOLE has no speaker to play on (error $error)", passing: true, refused: .No } })
     }
     if d.follows is .Some((at, ticket)) && heard >= at {
         d.follows = .None

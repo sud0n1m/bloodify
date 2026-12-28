@@ -114,7 +114,7 @@ priv fn files(m: ToFiles, news: std.sync.Channel<News>) needs { std.sys.Fs, std.
                     }
                 }
                 let n = rows.len()
-                let _ = news.try_send(.List { list: List { uri: LOCAL, name: "On This Mac", rows, total: n }, songs })
+                let _ = news.try_send(.List { list: List { uri: LOCAL, name: HERE, rows, total: n }, songs })
             }
         }
 }

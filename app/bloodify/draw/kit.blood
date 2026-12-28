@@ -23,6 +23,8 @@ pub fn set_type(mut sh: ui.Window, t: Type, dir: str) needs { ui.WindowHost } {
         if !(t is .Geist | .SerifGeist) || !sh.font(face, "$dir/geist-$file.ttf", weight) { let _ = sh.font(face, system, weight) }
     }
     let _ = sh.font_features(DIGITS, "tnum")
+    // Signs drawn as shapes, where the system has none of its own.
+    if LINUX { let _ = sh.font(255, "$dir/signs.ttf", 0) }
     let own = match t { .System => "", .Geist => "$dir/geist-title.ttf", _ => "$dir/serif-title.ttf" }
     if own.is_empty() || !sh.font(TITLES, own, 3) { let _ = sh.font(TITLES, system, 3) }
 }

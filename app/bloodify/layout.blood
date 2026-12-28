@@ -113,7 +113,7 @@ pub fn State.side_cells(s: State) -> Cells {
     }
 }
 /// Above the library's first line.
-pub fn State.side_top(s: State) -> f32 { if s.side_w() == SIDE_SMALL { 144.0 } else { 220.0 } }
+pub fn State.side_top(s: State) -> f32 { LIGHTS + (if s.side_w() == SIDE_SMALL { 108.0 } else { 184.0 }) }
 
 /// The place in the library's lines at `x`, `y`, and how far down in it, 0 to 1.
 pub fn State.side_at(s: State, x: f32, y: f32) -> Option<(u64, f32)> {

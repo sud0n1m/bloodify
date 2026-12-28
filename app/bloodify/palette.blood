@@ -15,7 +15,7 @@ pub fn score(text: str, words: Vec<str>) -> u64 {
 
 /// The key to name for what the app does with `key`: in the panel some are others, and many don't get there.
 pub fn State.key_here(s: State, key: str) -> str {
-    if !s.in_panel { return key.clone() }
+    if !s.in_panel { return key_name(key) }
     match key.replace(" ", "") {
         "⌘K" => "K"
         "⌘L" => "/"
@@ -41,7 +41,7 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Home", symbol: "house.fill", keys: "⌘1", msg: .Go(.Home) },
         Hit { label: "Search", symbol: "magnifyingglass", keys: "⌘L", msg: .Go(.Search) },
         Hit { label: "Liked Songs", symbol: "heart.fill", keys: "⌘3", msg: .Go(.List(LIKED)) },
-        Hit { label: "On This Mac", symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
+        Hit { label: HERE, symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
         Hit { label: "Add a folder of songs", symbol: "folder.badge.plus", msg: .AddFolder },
         Hit { label: "Mute", symbol: "speaker.slash.fill", keys: "M", msg: .Mute },
         Hit { label: "Undo", symbol: "arrow.uturn.backward", keys: "⌘Z", msg: .Undo },

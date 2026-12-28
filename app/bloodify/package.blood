@@ -1,4 +1,4 @@
-/// `bloodify`: the Mac app. Its window (`pkg/ui`), the player's threads, and the model between them.
+/// `bloodify`: the app. Its window (`pkg/ui`), the player's threads, and the model between them.
 Package {
     name: "bloodify"
     entry: "bloodify.main"
@@ -22,5 +22,6 @@ Package {
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
             frameworks: ["Cocoa", "MediaPlayer", "Metal", "QuartzCore", "IOSurface", "CoreAudio"]
         }
+        linux: Link { c_sources: ["linux/bloodify.c"], c_flags: ["-std=c17", "-D_GNU_SOURCE", "-O2", "-Wall", "-Wextra"], libs: ["systemd"] }
     }
 }

@@ -1,4 +1,4 @@
-/// `bloodify.m`, as Blood sees it.
+/// `bloodify.m`, as Blood sees it; on Linux `linux/bloodify.c`, which has the same calls.
 namespace bloodify
 
 /// What every thread may call.
@@ -92,6 +92,8 @@ pub fn said(what: i32, value: f64, s: State) -> Msg {
         36 => .Zoom(1)
         37 => .Zoom(-1)
         38 => .Zoom(0)
+        // Asked by another program, on Linux.
+        50 => .Quit
         _ => .Nothing
     }
 }

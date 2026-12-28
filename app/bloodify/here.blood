@@ -1,0 +1,40 @@
+/// What differs from one system to the other in what is said and where things lie.
+namespace bloodify
+
+pub const LINUX: bool = std.os.linux()
+/// The library's list of the files that lie here.
+pub const HERE: str = if std.os.linux() { "On This Computer" } else { "On This Mac" }
+/// In a sentence.
+pub const THIS: str = if std.os.linux() { "this computer" } else { "this Mac" }
+priv const WHOLE: str = if std.os.linux() { "The computer" } else { "The Mac" }
+
+/// A folder that the person may have put elsewhere: by the XDG rules only a whole path counts.
+priv fn xdg(name: str, home: str, usual: str) -> str needs { std.sys.Env } {
+    let own = std.sys.Env.var(name) ?? ""
+    if own.starts_with("/") { own } else { "$home/$usual" }
+}
+
+/// Where the app keeps what it must not lose, and what it can get again.
+pub fn usual_places() -> (str, str) needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    if LINUX { ("${xdg("XDG_DATA_HOME", home, ".local/share")}/bloodify", "${xdg("XDG_CACHE_HOME", home, ".cache")}/bloodify") } else { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") }
+}
+
+/// A key as it is written on the keyboard here. ⌘ is Ctrl on Linux; of several keys it is named once.
+pub fn key_name(key: str) -> str {
+    if !LINUX { return key.clone() }
+    if key == "⌃⌘F" { return "F11" }
+    key.replace("  ⌘ ", " ").replace("⌘ ", "⌘").replace("⌘−", "Ctrl −").replace("⌘", "Ctrl ").replace("⌫", "Backspace")
+}
+
+test "keys are named as the keyboard has them" {
+    if LINUX { assert key_name("⌘ K") == "Ctrl K" && key_name("⌘[") == "Ctrl [" && key_name("⌘ +  ⌘ −  ⌘ 0") == "Ctrl + − 0" && key_name("⌃⌘F") == "F11" && key_name("S") == "S" } else { assert key_name("⌘ K") == "⌘ K" }
+}
+
+test "a folder of the person's own is used when it is a whole path" {
+    let (state, cache) = provide { std.sys.Host } { usual_places() }
+    assert state.starts_with("/") && cache.starts_with("/") && state != cache
+}
+
+/// How much room the Mac's three lights take at the window's upper left. Elsewhere the window has none.
+pub const LIGHTS: f32 = if std.os.linux() { 0.0 } else { 36.0 }

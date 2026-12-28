@@ -9,9 +9,9 @@ fn draw_home_head(mut v: ui.View<Msg>, look: Look, s: State) {
         v.spacer("s", .Fill, px(16.0))
         if s.recent.is_empty() && s.home.is_empty() {
             if s.who is .Guest {
-                nothing(mut v, s.way(), "guest", "music.note.list", "The songs on this Mac are here. With Spotify there is a good deal more.") { v => pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
+                nothing(mut v, s.way(), "guest", "music.note.list", "The songs on $THIS are here. With Spotify there is a good deal more.") { v => pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
             } else if s.offline {
-                nothing(mut v, s.way(), "off", "wifi.slash", "No connection to Spotify. The songs on this Mac play all the same.") { v => pill(mut v, "local", "On This Mac", "", false, .Go(.List(LOCAL))) }
+                nothing(mut v, s.way(), "off", "wifi.slash", "No connection to Spotify. The songs on $THIS play all the same.") { v => pill(mut v, "local", HERE, "", false, .Go(.List(LOCAL))) }
             } else {
                 v.col("wait", ui.Box { h: px(260.0), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(BLOOD)) }
             }
@@ -121,7 +121,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { "How large everything is. ⌘ + and ⌘ − do the same, ⌘ 0 is as it was" })
+            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { if LINUX { "How large everything is. Ctrl + and Ctrl − do the same, Ctrl 0 is as it was" } else { "How large everything is. ⌘ + and ⌘ − do the same, ⌘ 0 is as it was" } })
             let z = s.zoom_held ?? s.zoom
             v.text_box("n", "${std.f32.round(z * 100.0).to_u64()} %", px(56.0), px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
             slider_held(mut v, s.way(), "z", "Size", z - 0.8, 150.0) { x, pulled => if pulled { .ZoomHold(0.8 + x) } else { .ZoomTo(0.8 + x) } }
@@ -137,7 +137,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l1", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("files", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", "Songs on this Mac", "Bloodify looks in these folders, and in the folders inside them")
+            setting(mut v, "s", "Songs on $THIS", "Bloodify looks in these folders, and in the folders inside them")
             pill(mut v, "b", "Add a folder", "", false, .AddFolder)
         }
         for i in 0..s.folders.len() {
@@ -150,7 +150,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         v.rect("l5", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("kept", ui.Box { h: px(68.0), align: .Center }) { v =>
             let mb = if s.kept is .Some(n) { "${count((n + 500_000) / 1_000_000)} MB now" } else { "looking" }
-            setting(mut v, "s", "Kept songs", "Songs you heard stay on this Mac, up to ${KEEP_SONGS / 1_000_000} MB: $mb")
+            setting(mut v, "s", "Kept songs", "Songs you heard stay on $THIS, up to ${KEEP_SONGS / 1_000_000} MB: $mb")
             pill(mut v, "b", "Clear", "", false, .ClearSongs)
         }
         v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
