@@ -1,0 +1,23 @@
+/// `visuals.metal`: draws a visual on the Mac's GPU, without a window or onto a texture of yours.
+Package {
+    name: "visuals.metal"
+    deps: [Dep { name: "visuals" }]
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "MTL*", "usleep", "memcpy", "setScissorRect:", "NSString", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop",
+            "stringWithUTF8String:", "UTF8String", "localizedDescription", "new", "release", "name",
+            "newCommandQueue", "newLibraryWithSource:options:error:", "setMathMode:", "newFunctionWithName:",
+            "newRenderPipelineStateWithDescriptor:error:", "setVertexFunction:", "setFragmentFunction:",
+            "colorAttachments", "objectAtIndexedSubscript:", "setPixelFormat:",
+            "texture2DDescriptorWithPixelFormat:width:height:mipmapped:", "setUsage:", "setStorageMode:",
+            "newTextureWithDescriptor:", "newBufferWithLength:options:", "contents", "gpuResourceID", "gpuAddress",
+            "commandBuffer", "renderPassDescriptor", "setTexture:", "setLoadAction:", "setStoreAction:", "setClearColor:",
+            "renderCommandEncoderWithDescriptor:", "setRenderPipelineState:", "setFragmentBytes:length:atIndex:",
+            "setFragmentTexture:atIndex:", "useResource:usage:stages:", "drawPrimitives:vertexStart:vertexCount:",
+            "endEncoding", "blitCommandEncoder", "generateMipmapsForTexture:", "commit", "waitUntilCompleted",
+            "GPUStartTime", "GPUEndTime", "getBytes:bytesPerRow:fromRegion:mipmapLevel:",
+        ]
+        macos: Link { frameworks: ["Foundation", "Metal"] }
+    }
+}

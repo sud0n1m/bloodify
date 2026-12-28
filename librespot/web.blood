@@ -2,7 +2,7 @@
 namespace librespot
 
 /// How librespot calls itself; Spotify's servers look at it.
-pub const USER_AGENT: str = "Spotify/124200290 OSX/0 (librespot-87687cb)"
+pub const USER_AGENT: str = if std.os.linux() { "Spotify/124200290 Linux/0 (librespot-87687cb)" } else { "Spotify/124200290 OSX/0 (librespot-87687cb)" }
 
 pub struct Response { pub status: u32, pub body: Vec<u8>, pub retry_after: u64 }
 

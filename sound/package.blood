@@ -13,5 +13,11 @@ Package {
             c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"]
             frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "Foundation"]
         }
+        linux: Link {
+            c_sources: ["linux/files.c", "linux/speaker.c", "linux/tap.c"]
+            include_dirs: ["mac"]
+            c_flags: ["-std=gnu17", "-O2", "-Wall", "-Wextra", "-fno-strict-aliasing", "-I/usr/include/pipewire-0.3", "-I/usr/include/spa-0.2"]
+            libs: ["pulse", "m"]
+        }
     }
 }

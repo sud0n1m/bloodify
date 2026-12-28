@@ -33,7 +33,13 @@ P
 logs() { says "$1" "$2" login; }; export -f login lim
 sign() { local name=$1 want=$2; local out=$(login); case "$out" in *"$want"*) echo "ok    $name";; *) echo "BAD   $name: $out"; return 1;; esac; }
 song() { local name=$1; rm -f $t/o.ogg; lim 60 ./spotfake get $(sid 1) -o $t/o.ogg > $t/o 2>&1; cmp -s $t/o.ogg song.ogg && echo "ok    song: $name" || { echo "BAD   song: $name: $(cat $t/o)"; return 1; }; }
-try() { with "$@" || bad=1; }
+# With PARTS=n PART=i only every n-th of them: parts may run side by side when each has a network of its own (`unshare -rn`).
+# The cases after the eleventh start with the sign-in that one leaves behind; a part that hasn't got it makes its own.
+try() {
+  nth=$((${nth:-0} + 1)); [ $((nth % ${PARTS:-1})) = "${PART:-0}" ] || return 0
+  if [ ${PARTS:-1} -gt 1 ] && [ $nth -gt 11 ] && [ -z "$has" ]; then has=1; with A=1 -- login > /dev/null; fi
+  with "$@" || bad=1; }
+rights() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1"; }
 
 try FAKE_BAD_SIGNATURE=1 -- sign "a wrong signature" "is not Spotify's"
 try FAKE_FREE=1 -- sign "an account without Premium" "needs Spotify Premium"
@@ -93,9 +99,9 @@ try FAKE_OGG=$W/long.ogg -- kept "clearing while a song plays" "kept well" clear
 try FAKE_OGG=$W/long.ogg FAKE_CDN_CUT=4 -- kept "a load for the disk cut off" "kept well"
 part() { # what the disk has from an earlier run is used, and what is damaged there is not
   export FAKE_DISK=$t/disk FAKE_GONE=$t/none LIM=60; login > /dev/null; ./spotfake keep $(sid 1) long.ogg part > /dev/null 2>&1
-  local f=$(ls $t/disk/*.song); [ $(stat -f %Lp $f) = 600 ] || { echo "BAD   others may read $f"; return 1; }
-  # Sealed as it came: nothing in it looks like Ogg.
-  LC_ALL=C grep -qa OggS $f && { echo "BAD   the song lies open on the disk"; return 1; }
+  local f=$(ls $t/disk/*.song); [ $(rights $f) = 600 ] || { echo "BAD   others may read $f"; return 1; }
+  # Sealed as it came: it doesn't look like Ogg, which has the word on each of its 434 pages. In 12 MB of noise it may stand by chance.
+  [ $(LC_ALL=C grep -ao OggS $f | wc -l) -gt 3 ] && { echo "BAD   the song lies open on the disk"; return 1; }
   python3 -c 'import sys; sys.exit(bytes.fromhex("0123456789abcdef") in open(sys.argv[1],"rb").read())' $f || { echo "BAD   the key is on the disk"; return 1; }
   local before=$(grep -c "audio/" $FAKE_LOG)
   says "a song from an earlier run" "all the same" ./spotfake seek $(sid 1) long.ogg || return 1
@@ -137,8 +143,8 @@ early() { # after a first run that filled the disk; the lines of the first run a
   $1 "$n" "$f"; }
 quick() { says "the first song from the disk" "first bytes" ./spotfake start $(sid 1) first || return 1; [ "$(asked $1)" = "key login " ] && echo "ok    it asks for the key only" || { echo "BAD   it asked for $(asked $1)"; return 1; }; }
 plain() { says "the same without telling the session" "premium, DE" ./spotfake start $(sid 1) || return 1; [ "$(asked $1)" = "key login " ] || { echo "BAD   it asked for $(asked $1)"; return 1; }; }
-moved() { sed -i '' -E 's/^point .*/point 127.0.0.1 1/' $2; says "the access point of the last time is gone" "first bytes" ./spotfake start $(sid 1) first && says "and the new one is remembered" "point 127.0.0.1 $(cut -d' ' -f2 $t/ports)" cat $2; }
-stale() { sed -i '' -E 's/^day .*/day 5/' $2; says "servers of another day" "first bytes" ./spotfake start $(sid 1) first; }
+moved() { sed -i.old -E 's/^point .*/point 127.0.0.1 1/' $2; says "the access point of the last time is gone" "first bytes" ./spotfake start $(sid 1) first && says "and the new one is remembered" "point 127.0.0.1 $(cut -d' ' -f2 $t/ports)" cat $2; }
+stale() { sed -i.old -E 's/^day .*/day 5/' $2; says "servers of another day" "first bytes" ./spotfake start $(sid 1) first; }
 torn() { for x in $t/disk/*.fact; do head -c 100 $x > $t/x; cat $t/x > $x; done; says "damaged facts" "first bytes" ./spotfake start $(sid 1) first; }
 fails() { says "$2" "it failed" ./spotfake start $(sid 1) first -v && says "  and says why" "$3" ./spotfake start $(sid 1) first -v; }
 free() { fails x "a plan that ended meanwhile" "signed in"; }

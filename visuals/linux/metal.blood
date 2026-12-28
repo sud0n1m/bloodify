@@ -1,0 +1,427 @@
+namespace visuals.metal
+
+// Metal, called from Blood. Two pictures take turns: the one being drawn, and the last one it may look at.
+//
+// The GPU belongs to everything on the screen, and work given to it cannot be called back. So nobody's visual gets a whole
+// picture on trust: a new one draws 64 pixels, then a thousand, then sixteen thousand, and what those took says whether the
+// whole goes in one piece, in tiles with a pause after each, or not at all.
+
+/// Any Metal object. Not counted: what `Stage` makes, `Stage.close` lets go.
+@derive(Copy)
+@repr(transparent) pub struct Thing { priv raw: u64 }
+
+/// A texture made elsewhere, such as the one of a window's next picture, by its address.
+pub fn Thing.from_raw(raw: u64) -> Thing { Thing { raw } }
+
+@derive(Copy)
+@repr(transparent) priv struct Pool { priv raw: u64 }
+
+/// The memory of a buffer.
+@derive(Copy)
+@repr(transparent) priv struct Place { priv raw: u64 }
+
+@derive(Copy)
+@repr(C) priv struct Clear { priv r: f64, priv g: f64, priv b: f64, priv a: f64 }
+
+@derive(Copy)
+@repr(C) priv struct Tile { priv x: u64, priv y: u64, priv w: u64, priv h: u64 }
+
+@derive(Copy)
+@repr(C) priv struct Region { priv x: u64, priv y: u64, priv z: u64, priv w: u64, priv h: u64, priv d: u64 }
+
+/// Metal itself: a program provides it where it starts (`provide { visuals.metal.Mtl } { ... }`).
+pub shareable extern service Mtl {
+    fn device() -> Option<Thing> = "MTLCreateSystemDefaultDevice"
+    fn copy(to: Place, @ptr from: [f32], bytes: u64) -> Place = "memcpy"
+    fn nap(microseconds: u32) -> i32 = "usleep"
+    fn pool_push() -> Pool = "objc_autoreleasePoolPush"
+    fn pool_pop(p: Pool) = "objc_autoreleasePoolPop"
+    @objc_class("NSString") fn string_class() -> Thing
+    @objc_class("MTLCompileOptions") fn options_class() -> Thing
+    @objc_class("MTLRenderPipelineDescriptor") fn pipeline_class() -> Thing
+    @objc_class("MTLTextureDescriptor") fn texture_class() -> Thing
+    @objc_class("MTLRenderPassDescriptor") fn pass_class() -> Thing
+    @objc("stringWithUTF8String:") fn string(c: Thing, s: std.ffi.CStr) -> Thing
+    @objc("UTF8String") fn text(s: Thing) -> std.ffi.CStr
+    @objc("localizedDescription") fn describe(e: Thing) -> Thing
+    @objc("name") fn name(e: Thing) -> Thing
+    @objc("new") fn make(c: Thing) -> Thing
+    @objc("release") fn release(t: Thing)
+    @objc("newCommandQueue") fn queue(d: Thing) -> Thing
+    @objc("setMathMode:") fn math_mode(o: Thing, mode: i64)
+    @objc("newLibraryWithSource:options:error:") fn library(d: Thing, source: Thing, options: Thing, mut e: Option<Thing>) -> Option<Thing>
+    @objc("newFunctionWithName:") fn function(l: Thing, name: Thing) -> Option<Thing>
+    @objc("setVertexFunction:") fn vertex(p: Thing, f: Thing)
+    @objc("setFragmentFunction:") fn fragment(p: Thing, f: Thing)
+    @objc("colorAttachments") fn colors(p: Thing) -> Thing
+    @objc("objectAtIndexedSubscript:") fn item(a: Thing, i: u64) -> Thing
+    @objc("setPixelFormat:") fn format(a: Thing, f: u64)
+    @objc("newRenderPipelineStateWithDescriptor:error:") fn pipeline(d: Thing, p: Thing, mut e: Option<Thing>) -> Option<Thing>
+    @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:") fn texture_like(c: Thing, f: u64, w: u64, h: u64, mips: bool) -> Thing
+    @objc("setUsage:") fn usage(t: Thing, u: u64)
+    @objc("setStorageMode:") fn storage(t: Thing, m: u64)
+    @objc("newTextureWithDescriptor:") fn texture(d: Thing, t: Thing) -> Option<Thing>
+    @objc("newBufferWithLength:options:") fn buffer(d: Thing, len: u64, options: u64) -> Option<Thing>
+    @objc("contents") fn inside(b: Thing) -> Place
+    @objc("gpuResourceID") fn texture_id(t: Thing) -> u64
+    @objc("gpuAddress") fn address(b: Thing) -> u64
+    @objc("commandBuffer") fn commands(q: Thing) -> Thing
+    @objc("renderPassDescriptor") fn pass(c: Thing) -> Thing
+    @objc("setTexture:") fn target(a: Thing, t: Thing)
+    @objc("setLoadAction:") fn load(a: Thing, x: u64)
+    @objc("setClearColor:") fn clear(a: Thing, move c: Clear)
+    @objc("setStoreAction:") fn store(a: Thing, x: u64)
+    @objc("renderCommandEncoderWithDescriptor:") fn encoder(b: Thing, p: Thing) -> Thing
+    @objc("setRenderPipelineState:") fn set_pipeline(e: Thing, p: Thing)
+    @objc("setFragmentBytes:length:atIndex:") fn bytes(e: Thing, @ptr b: [u8], len: u64, i: u64)
+    @objc("setFragmentTexture:atIndex:") fn set_texture(e: Thing, t: Thing, i: u64)
+    @objc("useResource:usage:stages:") fn use_it(e: Thing, r: Thing, usage: u64, stages: u64)
+    @objc("setScissorRect:") fn only(e: Thing, move t: Tile)
+    @objc("drawPrimitives:vertexStart:vertexCount:") fn draw(e: Thing, kind: u64, from: u64, n: u64)
+    @objc("endEncoding") fn end(e: Thing)
+    @objc("blitCommandEncoder") fn blit(b: Thing) -> Thing
+    @objc("generateMipmapsForTexture:") fn mips(e: Thing, t: Thing)
+    @objc("commit") fn commit(b: Thing)
+    @objc("waitUntilCompleted") fn wait(b: Thing)
+    @objc("GPUStartTime") fn started(b: Thing) -> f64
+    @objc("GPUEndTime") fn ended(b: Thing) -> f64
+    @objc("getBytes:bytesPerRow:fromRegion:mipmapLevel:") fn read(t: Thing, @ptr mut out: [u8], row: u64, move from: Region, level: u64)
+}
+
+/// Why nothing can be drawn.
+pub struct NoStage { pub why: str }
+
+priv const HALF_FLOATS: u64 = 115
+priv const BGRA: u64 = 80
+
+pub struct Stage {
+    pub width: u64
+    pub height: u64
+    priv device: Thing
+    priv queue: Thing
+    priv draws: Thing
+    priv shows: Thing
+    /// The picture that is drawn and the one before it, in turns. A visual that never looks back has only the first, and a
+    /// speck in place of the other: that is up to 30 MB less.
+    priv pictures: [Thing; 2]
+    priv keeps: bool
+    priv turn: u64
+    priv out: Thing
+    priv count: u64
+    priv heard: Vec<f32>
+    /// The same where the GPU reads it, made once: a picture is always done before the next is begun.
+    priv sound: Thing
+    /// Whether it looks at the last picture blurred, which takes smaller copies of it.
+    priv blurs: bool
+    /// Seconds the GPU took for a pixel lately, 0 for a visual that has not drawn yet.
+    priv each: f64
+    /// The most GPU seconds one picture may take; past it `draw` fails.
+    pub limit: f64
+    /// Leaves the GPU alone after each picture for half the time it took. For work nobody watches live.
+    pub gentle: bool
+}
+
+/// One piece of a picture takes about this long at most, so that windows keep moving.
+priv const PIECE: f64 = 0.006
+/// A picture this quick goes in one piece.
+priv const WHOLE: f64 = 0.012
+/// A piece that takes this long ends the drawing at once.
+priv const TOO_LONG: f64 = 0.25
+
+priv fn told(e: Option<Thing>) -> str needs { Mtl } {
+    let .Some(x) = e else { return "no reason given" }
+    Mtl.text(Mtl.describe(x)).to_str() ?? "no reason given"
+}
+
+priv fn ns(s: str) -> Thing needs { Mtl } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+        Mtl.string(Mtl.string_class(), c)
+    }
+}
+
+/// Builds a pipeline from Metal source: its vertex and fragment function, and the format it draws in.
+priv fn pipeline(device: Thing, source: str, v: str, f: str, format: u64) -> Thing needs { Mtl } fails { NoStage } {
+    let options = Mtl.make(Mtl.options_class())
+    defer Mtl.release(options)
+    // Relaxed: twice as fast as strict for the light show, and unlike fast it still knows what is no number.
+    Mtl.math_mode(options, 1)
+    let e: Option<Thing> = .None
+    let .Some(library) = Mtl.library(device, ns(source), options, mut e) else { fail NoStage { why: "Metal refuses the shader: ${told(e)}" } }
+    defer Mtl.release(library)
+    let .Some(vertex) = Mtl.function(library, ns(v)) else { fail NoStage { why: "no `$v` in the shader" } }
+    defer Mtl.release(vertex)
+    let .Some(fragment) = Mtl.function(library, ns(f)) else { fail NoStage { why: "no `$f` in the shader" } }
+    defer Mtl.release(fragment)
+    let p = Mtl.make(Mtl.pipeline_class())
+    defer Mtl.release(p)
+    Mtl.vertex(p, vertex)
+    Mtl.fragment(p, fragment)
+    Mtl.format(Mtl.item(Mtl.colors(p), 0), format)
+    let .Some(made) = Mtl.pipeline(device, p, mut e) else { fail NoStage { why: "Metal cannot draw it: ${told(e)}" } }
+    made
+}
+
+priv fn texture(device: Thing, format: u64, w: u64, h: u64, mips: bool, usage: u64, storage: u64) -> Thing needs { Mtl } fails { NoStage } {
+    let t = Mtl.texture_like(Mtl.texture_class(), format, w, h, mips)
+    Mtl.usage(t, usage)
+    Mtl.storage(t, storage)
+    let .Some(made) = Mtl.texture(device, t) else { fail NoStage { why: "no room for a picture of $w x $h" } }
+    made
+}
+
+/// Room for the picture before, for one that looks at it.
+priv fn behind(device: Thing, v: visuals.Visual, width: u64, height: u64) -> Thing needs { Mtl } fails { NoStage } {
+    if v.keeps() { texture(device, HALF_FLOATS, width, height, v.blurs(), 5, 2)? } else { texture(device, HALF_FLOATS, 1, 1, false, 5, 2)? }
+}
+
+/// A place to draw `v` at `width` x `height`, with a black picture behind it.
+pub fn Stage.open(v: visuals.Visual, width: u64, height: u64) -> Stage needs { Mtl } fails { NoStage } {
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
+    let pool = Mtl.pool_push()
+    defer Mtl.pool_pop(pool)
+    let .Some(device) = Mtl.device() else { fail NoStage { why: "this Mac has no GPU for Metal" } }
+    let draws = pipeline(device, v.msl(), "shader_vs", "vis_fs", HALF_FLOATS)?
+    let shows = pipeline(device, visuals.SHOW_MSL, "show_vs", "show_fs", BGRA)?
+    let a = texture(device, HALF_FLOATS, width, height, v.blurs(), 5, 2)?
+    let b = behind(device, v, width, height)?
+    let out = texture(device, BGRA, width, height, false, 5, 0)?
+    let .Some(sound) = Mtl.buffer(device, visuals.PACKED * 4, 0) else { fail NoStage { why: "no room for the sound" } }
+    let s = Stage { width, height, device, queue: Mtl.queue(device), draws, shows, pictures: [a, b], keeps: v.keeps(), turn: 0, out, count: 0, heard: [], sound, blurs: v.blurs(), each: 0.0, limit: 0.25, gentle: false }
+    s.blacken()
+    s
+}
+
+priv const COPY_MSL: str = "#include <metal_stdlib>
+using namespace metal;
+vertex float4 copy_vs(uint i [[vertex_id]]) {
+  float2 p = float2(float((i << 1u) & 2u), float(i & 2u));
+  return float4(p * 2.0f - 1.0f, 0.0f, 1.0f);
+}
+fragment float4 copy_fs(float4 pos [[position]], texture2d<float> from [[texture(0)]], constant float2 &size [[buffer(0)]]) {
+  constexpr sampler s(filter::linear, address::clamp_to_edge);
+  return from.sample(s, pos.xy / size);
+}
+"
+
+/// The same stage with more pixels or fewer. The last picture comes along: a visual that paints on it goes on as if nothing was.
+pub fn Stage.resize(mut s: Stage, width: u64, height: u64) needs { Mtl } fails { NoStage } {
+    if width == s.width && height == s.height { return }
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
+    let pool = Mtl.pool_push()
+    defer Mtl.pool_pop(pool)
+    let a = texture(s.device, HALF_FLOATS, width, height, s.blurs, 5, 2)?
+    let b = if s.keeps { texture(s.device, HALF_FLOATS, width, height, s.blurs, 5, 2)? } else { texture(s.device, HALF_FLOATS, 1, 1, false, 5, 2)? }
+    let out = texture(s.device, BGRA, width, height, false, 5, 0)?
+    if s.keeps {
+        let copies = pipeline(s.device, COPY_MSL, "copy_vs", "copy_fs", HALF_FLOATS)?
+        defer Mtl.release(copies)
+        let commands = Mtl.commands(s.queue)
+        let e = Mtl.encoder(commands, onto(b, 0))
+        Mtl.set_pipeline(e, copies)
+        Mtl.set_texture(e, s.pictures[(s.turn + 1) % 2], 0)
+        let size = std.bytes.Bytes.new()
+        size.push_u32_le(std.f32.to_bits(width.to_f32()))
+        size.push_u32_le(std.f32.to_bits(height.to_f32()))
+        Mtl.bytes(e, size, 8, 0)
+        Mtl.draw(e, 3, 0, 3)
+        Mtl.end(e)
+        if s.blurs {
+            let blit = Mtl.blit(commands)
+            Mtl.mips(blit, b)
+            Mtl.end(blit)
+        }
+        Mtl.commit(commands)
+        Mtl.wait(commands)
+    }
+    for t in [s.pictures[0], s.pictures[1], s.out] { Mtl.release(t) }
+    s.pictures = [a, b]
+    s.out = out
+    s.turn = 0
+    s.width = width
+    s.height = height
+}
+
+/// Another visual on the same stage; the last picture stays, so one melts into the other.
+pub fn Stage.change(mut s: Stage, v: visuals.Visual) needs { Mtl } fails { NoStage } {
+    let pool = Mtl.pool_push()
+    defer Mtl.pool_pop(pool)
+    let next = pipeline(s.device, v.msl(), "shader_vs", "vis_fs", HALF_FLOATS)?
+    Mtl.release(s.draws)
+    s.draws = next
+    if v.blurs() && !s.blurs {
+        // The smaller copies have no room in the pictures there are.
+        let a = texture(s.device, HALF_FLOATS, s.width, s.height, true, 5, 2)?
+        let b = behind(s.device, v, s.width, s.height)?
+        for t in s.pictures { Mtl.release(t) }
+        s.pictures = [a, b]
+        s.blurs = true
+        s.keeps = true
+        s.blacken()
+    } else if v.keeps() != s.keeps {
+        let b = behind(s.device, v, s.width, s.height)?
+        Mtl.release(s.pictures[1])
+        s.pictures[1] = b
+        s.keeps = v.keeps()
+        // The first is the last one drawn when it had no other.
+        s.turn = 1
+    }
+    s.blurs = v.blurs()
+    s.each = 0.0
+}
+
+priv fn onto(t: Thing, load: u64) -> Thing needs { Mtl } {
+    let pass = Mtl.pass(Mtl.pass_class())
+    let color = Mtl.item(Mtl.colors(pass), 0)
+    Mtl.target(color, t)
+    Mtl.load(color, load)
+    Mtl.store(color, 1)
+    // Metal's own clear has an alpha of 1; a visual's memory starts at 0.
+    Mtl.clear(color, move Clear { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+    pass
+}
+
+priv fn Stage.blacken(mut s: Stage) needs { Mtl } {
+    let commands = Mtl.commands(s.queue)
+    for t in s.pictures { Mtl.end(Mtl.encoder(commands, onto(t, 2))) }
+    if s.blurs {
+        let blit = Mtl.blit(commands)
+        for t in s.pictures { Mtl.mips(blit, t) }
+        Mtl.end(blit)
+    }
+    Mtl.commit(commands)
+    Mtl.wait(commands)
+}
+
+/// What a picture is drawn from.
+@derive(Copy)
+priv struct Load { priv next: Thing, priv last: Thing, priv heard: Thing }
+
+/// Draws the piece `t` of the next picture and waits. Answers the seconds the GPU took.
+priv fn Stage.piece(mut s: Stage, l: Load, frame: [u8], params: [u8], t: Tile) -> f64 needs { Mtl } fails { NoStage } {
+    let commands = Mtl.commands(s.queue)
+    // 1 keeps what the other pieces drew.
+    let e = Mtl.encoder(commands, onto(l.next, 1))
+    Mtl.set_pipeline(e, s.draws)
+    Mtl.bytes(e, frame, frame.len(), 0)
+    Mtl.bytes(e, params, params.len(), 1)
+    Mtl.use_it(e, l.last, 1, 2)
+    Mtl.use_it(e, l.heard, 1, 2)
+    Mtl.only(e, move Tile { x: t.x, y: t.y, w: t.w, h: t.h })
+    Mtl.draw(e, 3, 0, 3)
+    Mtl.end(e)
+    Mtl.commit(commands)
+    Mtl.wait(commands)
+    let took = Mtl.ended(commands) - Mtl.started(commands)
+    if took > TOO_LONG { fail s.too_slow(took / (t.w * t.h).to_f64()) }
+    took
+}
+
+priv fn Stage.too_slow(s: Stage, each: f64) -> NoStage {
+    let ms = (each * (s.width * s.height).to_f64() * 1000.0).to_u64()
+    NoStage { why: "too slow: a picture of ${s.width}x${s.height} would take about $ms ms, and ${(s.limit * 1000.0).to_u64()} is the limit\n  -> Fewer turns in loops, fewer octaves of noise, fewer calls inside loops." }
+}
+
+/// Finds out what a pixel costs, from small to larger pieces in the middle of the picture.
+priv fn Stage.try_out(mut s: Stage, l: Load, frame: [u8], params: [u8]) needs { Mtl } fails { NoStage } {
+    let area = (s.width * s.height).to_f64()
+    for side in [8u64, 32, 128] {
+        let w = std.num.min(side, s.width)
+        let h = std.num.min(side, s.height)
+        // A few pixels cost more each than many, so the small trials only stop what is far too slow.
+        let doubt: f64 = if side == 8 { 200.0 } else if side == 32 { 8.0 } else { 1.0 }
+        let took = s.piece(l, frame, params, Tile { x: (s.width - w) / 2, y: (s.height - h) / 2, w, h })?
+        // Other programs draw too, and may have held it up: slow is what is slow six times, over
+        // half a second.
+        for k in 0u64..5 {
+            if took / (w * h).to_f64() * area <= s.limit * doubt { break }
+            let _ = Mtl.nap((20000 << k).to_u32())
+            took = std.f64.min(took, s.piece(l, frame, params, Tile { x: (s.width - w) / 2, y: (s.height - h) / 2, w, h })?)
+        }
+        s.each = took / (w * h).to_f64()
+        if s.each * area > s.limit * doubt { fail s.too_slow(s.each / doubt) }
+        if took > 0.002 { let _ = Mtl.nap((took * 500000.0).to_u32()) }
+    }
+}
+
+/// Draws the next picture at `time` seconds from what `ear` hears; `params` is `Visual.pack`. Answers the seconds the GPU
+/// took. With `target`, a texture of the size and format (BGRA, 8 bits) of the stage, it is shown there too. A visual which
+/// would take longer than `limit` fails with a reason, and is not drawn.
+pub fn Stage.draw(mut s: Stage, ear: visuals.Ear, params: [u8], time: f32, target: Option<Thing>) -> f64 needs { Mtl } fails { NoStage } {
+    let pool = Mtl.pool_push()
+    defer Mtl.pool_pop(pool)
+    ear.pack(mut s.heard)
+    let heard = s.sound
+    let _ = Mtl.copy(Mtl.inside(heard), s.heard, s.heard.len() * 4)
+    let i = if s.keeps { s.turn % 2 } else { 0 }
+    let l = Load { next: s.pictures[i], last: s.pictures[1 - i], heard }
+    let frame = std.bytes.Bytes.from_vec(visuals.pack_frame(s.width, s.height, time, s.count, ear.past_part()))
+    frame.push_u64_le(Mtl.texture_id(l.last))
+    frame.push_u64_le(Mtl.address(heard))
+
+    let area = (s.width * s.height).to_f64()
+    if s.each == 0.0 || s.each * area > s.limit { s.try_out(l, frame, params)? }
+    let took: f64 = 0.0
+    if s.each * area <= WHOLE {
+        took = s.piece(l, frame, params, Tile { x: 0, y: 0, w: s.width, h: s.height })?
+        s.each = std.f64.max(took / area, s.each * 0.9)
+    } else {
+        let y: u64 = 0
+        while y < s.height {
+            if s.each * area > s.limit || took > s.limit { fail s.too_slow(s.each) }
+            // Whole rows when they fit, else a part of one.
+            let fits = std.num.max((PIECE / s.each).to_u64(), 16)
+            let h = std.num.clamp(fits / s.width, 1, s.height - y)
+            let w = if fits >= s.width { s.width } else { fits }
+            let x: u64 = 0
+            let row: f64 = 0.0
+            while x < s.width {
+                let wide = std.num.min(w, s.width - x)
+                let part = s.piece(l, frame, params, Tile { x, y, w: wide, h })?
+                row = std.f64.max(row, part / (wide * h).to_f64())
+                took += part
+                x += wide
+                let _ = Mtl.nap(std.num.clamp((part * 500000.0).to_u32(), 100, 4000))
+            }
+            s.each = std.f64.max(row, s.each * 0.9)
+            y += h
+        }
+    }
+
+    let commands = Mtl.commands(s.queue)
+    if s.blurs {
+        let blit = Mtl.blit(commands)
+        Mtl.mips(blit, l.next)
+        Mtl.end(blit)
+    }
+    let count = std.bytes.Bytes.new()
+    count.push_u32_le((s.count % 4096).to_u32())
+    let show = Mtl.encoder(commands, onto(target ?? s.out, 0))
+    Mtl.set_pipeline(show, s.shows)
+    Mtl.set_texture(show, l.next, 0)
+    Mtl.bytes(show, count, 4, 0)
+    Mtl.draw(show, 3, 0, 3)
+    Mtl.end(show)
+    Mtl.commit(commands)
+    Mtl.wait(commands)
+    s.count += 1
+    s.turn += 1
+    took += Mtl.ended(commands) - Mtl.started(commands)
+    if s.gentle { let _ = Mtl.nap(std.num.clamp((took * 500000.0).to_u32(), 100, 50000)) }
+    took
+}
+
+/// About how many seconds a picture of `width` x `height` would take, from what the drawn ones took.
+pub fn Stage.guess(s: Stage, width: u64, height: u64) -> f64 { s.each * (width * height).to_f64() }
+
+/// The picture as it would be on the screen: rows from the top, blue, green, red, 255.
+pub fn Stage.pixels(s: Stage, mut out: Vec<u8>) needs { Mtl } {
+    let size = s.width * s.height * 4
+    if out.len() != size { out = Vec.filled(size, 0u8) }
+    Mtl.read(s.out, mut out, s.width * 4, move Region { x: 0, y: 0, z: 0, w: s.width, h: s.height, d: 1 }, 0)
+}
+
+/// Lets go of everything. The stage draws no more after this.
+pub fn Stage.close(move s: Stage) needs { Mtl } {
+    for t in [s.draws, s.shows, s.pictures[0], s.pictures[1], s.out, s.sound, s.queue, s.device] { Mtl.release(t) }
+}

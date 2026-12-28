@@ -137,13 +137,13 @@ o.append(f"""
 test "the messages of a sign-in are the Rust crate's, byte for byte" {{
     let p = pattern()
     let secret = std.Redacted.new(p.slice(0, 50))
-    assert shown(hello_message(p.view_of()[0..96], p.view_of()[0..16])) == "{d['msg_hello'][0]}"
+    assert shown(hello_message(p.view_of()[0..96], p.view_of()[0..16], false)) == "{d['msg_hello'][0]}"
     assert shown(answer_message(p.view_of()[0..20])) == "{d['msg_answer'][0]}"
     let token = Credential {{ form: 3, secret: secret.clone() }}
     let kept = Credential {{ user: "someone", form: 1, secret }}
-    assert shown(login_message(token, "device")) == "{d['msg_login_token'][0]}"
-    assert shown(login_message(kept, "device")) == "{d['msg_login_kept'][0]}"
-    assert shown(client_token_request("device", "15.2")) == "{d['msg_client_token'][0]}"
+    assert shown(login_message(token, "device", false)) == "{d['msg_login_token'][0]}"
+    assert shown(login_message(kept, "device", false)) == "{d['msg_login_kept'][0]}"
+    assert shown(client_token_request("device", "15.2", false)) == "{d['msg_client_token'][0]}"
     assert shown(login5_request(kept, "device", [], [])) == "{d['msg_login5'][0]}"
 }}""")
 o.append(f"""

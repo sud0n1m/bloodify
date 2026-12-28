@@ -49,11 +49,11 @@ priv fn zigzag(n: u64) -> i64 { (n >> 1).to_i64() ^ (0 - (n & 1).to_i64()) }
 // ---- the access point
 
 /// ClientHello. `public` is our half of the key exchange, `nonce` 16 random bytes.
-priv fn hello_message(public: [u8], nonce: [u8]) -> Vec<u8> {
+priv fn hello_message(public: [u8], nonce: [u8], linux: bool = std.os.linux()) -> Vec<u8> {
     let build = proto.Writer.new()
     build.present_int32(10, 0) // PRODUCT_CLIENT
     build.present_int32(20, 0) // PRODUCT_FLAG_NONE
-    build.present_int32(30, 1) // PLATFORM_OSX_X86, also on Apple silicon
+    build.present_int32(30, if linux { 8 } else { 1 }) // PLATFORM_LINUX_X86_64, PLATFORM_OSX_X86 (also on Apple silicon)
     build.present_uint64(40, 124200290)
     let dh = proto.Writer.new()
     dh.present_bytes(10, public)
@@ -109,15 +109,15 @@ pub struct Credential {
 }
 
 /// ClientResponseEncrypted
-priv fn login_message(c: Credential, device: str) -> Vec<u8> {
+priv fn login_message(c: Credential, device: str, linux: bool = std.os.linux()) -> Vec<u8> {
     let secret = c.secret.expose().view_of()
     let who = proto.Writer.new()
     if !c.user.is_empty() { who.present_string(10, c.user) }
     who.present_uint32(20, c.form)
     who.present_bytes(30, secret)
     let system = proto.Writer.new()
-    system.present_int32(10, 5) // CPU_ARM
-    system.present_int32(60, 2) // OS_OSX
+    system.present_int32(10, if linux { 2 } else { 5 }) // CPU_X86_64, CPU_ARM
+    system.present_int32(60, if linux { 5 } else { 2 }) // OS_LINUX, OS_OSX
     system.present_string(90, "librespot-87687cb-bloodmus")
     system.present_string(100, device)
     let w = proto.Writer.new()
@@ -189,13 +189,20 @@ priv fn read_mercury_status(data: [u8]) -> i64 fails { Error } {
 pub const CLIENT_ID: str = "65b708073fc0480ea92a077233ca87bd"
 
 /// ClientTokenRequest, asking for a token.
-priv fn client_token_request(device: str, os_version: str) -> Vec<u8> {
-    let mac = proto.Writer.new()
-    mac.string(1, os_version)
-    mac.string(2, "iMac21,1")
-    mac.string(3, "aarch64")
+priv fn client_token_request(device: str, os_version: str, linux: bool = std.os.linux()) -> Vec<u8> {
+    let system = proto.Writer.new()
+    if linux {
+        system.string(1, "Linux")
+        system.string(2, os_version)
+        system.string(3, "0")
+        system.string(4, "x86_64")
+    } else {
+        system.string(1, os_version)
+        system.string(2, "iMac21,1")
+        system.string(3, "aarch64")
+    }
     let platform = proto.Writer.new()
-    platform.message(3, mac.view_of())
+    platform.message(if linux { 5 } else { 3 }, system.view_of())
     let sdk = proto.Writer.new()
     sdk.message(1, platform.view_of())
     sdk.string(2, device)
