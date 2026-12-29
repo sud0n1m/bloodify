@@ -3,6 +3,14 @@
 Progress log and notes for the Linux port. Based on upstream 0.2.2 (`033a371`), branch `omarchy-port`, Blood 0.0.23.
 Written for and tried on Omarchy (Arch, Hyprland, PipeWire) on x86_64 with Intel graphics. Nothing else has been tried.
 
+The fork has three branches, each on top of the one before:
+
+| Branch | What it is |
+| --- | --- |
+| `main` | upstream's Bloodify, unchanged |
+| `omarchy-port` | the same app on Omarchy |
+| `improvements` | with what upstream doesn't have: playing on another device, and Spotify's DJ |
+
 ## Build, install, start
 
     linux/install.sh          # build, and install for this user
