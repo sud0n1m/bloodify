@@ -1,69 +1,48 @@
-# Bloodify
+# Bloodify for Omarchy
 
-A Spotify player for the Mac. It plays your Spotify library and the songs on your Mac, and turns into a full-window visualizer.
+A Spotify player that runs natively on [Omarchy](https://omarchy.org): your library, lyrics, an equalizer and a full-window visualizer in a 17 MB app. No Electron.
 
-It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
+![Bloodify on Omarchy](docs/omarchy.jpg)
 
-![Home](docs/home.jpg)
+This is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by [awesamarth](https://github.com/awesamarth), who wrote the app for the Mac in [Blood](https://blood-lang.org). The fork adds:
+
+- **Omarchy.** The Mac's parts are replaced by Linux ones: Wayland, Vulkan, PipeWire, the desktop's keyring, media keys through MPRIS.
+- **Play on another device.** Send the music to a loudspeaker or television with Spotify Connect, and use Bloodify as its remote.
+- **Spotify's DJ.** With its voice on a device that supports it, and as a list of its songs everywhere else.
+
+On a Mac, get [the original](https://github.com/awesamarth/bloodify/releases/latest).
 
 > **Unofficial.** Bloodify is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or later). It does not run on Intel Macs.
-- macOS 15 or later. It has only been tried on macOS 27.
-- Spotify Premium for Spotify's songs. Songs on your Mac play without an account.
-
-### Some accounts cannot play
-
-Spotify is closing the way Bloodify gets songs, account by account. Every player built on librespot has [the same problem](https://github.com/librespot-org/librespot/issues/1649). On an account it has reached, you can sign in and see your library, but Spotify's songs don't play, even with Premium. It isn't a ban, and Spotify's own apps keep working.
-
-Bloodify finds out as you sign in, says so, and offers another way: **Settings › Spotify's player**. Songs then play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), Spotify's own small player, beside Bloodify. You set it up once:
-
-1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Bloodify takes it from the clipboard as you come back, or you paste it. It stays in your Keychain.
-2. Bloodify downloads Soloist from Spotify.
-3. Choose "Bloodify" once among the devices in Spotify's app, on the same network.
-4. Allow System Audio Recording, if you want the visualizers and the equalizer. Only Soloist is heard, and nothing is recorded.
-
-It needs Premium, takes some more memory, and Spotify may refuse single accounts there too.
-
-Or let a device play that Spotify gives songs to, such as a loudspeaker with Spotify Connect: press D and choose it.
+- Omarchy on x86_64. It was written and tried on one laptop with Intel graphics; other distributions, compositors and graphics cards are untested.
+- Blood 0.0.23, in `~/.blood` ([how to install it](https://blood-lang.org)).
+- Spotify Premium for Spotify's songs. Songs on your computer play without an account.
 
 ## Install
 
-1. Download [`Bloodify-0.2.2-arm64.dmg`](https://github.com/awesamarth/bloodify/releases/latest), open it and drag Bloodify to Applications. (There is a zip too.)
-2. Open it. macOS says that it could not verify the app: it is not notarized by Apple. Click **Done**.
-3. Open **System Settings › Privacy & Security**, scroll down to Security, and click **Open Anyway** next to Bloodify. Confirm with your password or Touch ID.
-4. Open Bloodify again and click **Sign in with Spotify**. The sign-in happens in your browser, on Spotify's own page.
-
-From then on it opens like any other app. After an update, macOS will ask for step 3 again, and once whether Bloodify may use its entry in your Keychain. Choose **Always Allow**.
-
-To check the download: `shasum -a 256 -c Bloodify-0.2.2-arm64.dmg.sha256`
-
-## On Linux
-
-This fork also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh` builds it and installs it for you alone. ⌘ is Ctrl there. [PORT-OMARCHY.md](PORT-OMARCHY.md) tells what works and what was tested.
-
     git clone https://github.com/sud0n1m/bloodify
-    cd bloodify && linux/install.sh
+    cd bloodify
+    linux/install.sh
 
-It needs [Blood](https://blood-lang.org) 0.0.23. [The original](https://github.com/awesamarth/bloodify) is by awesamarth; this fork adds Linux, playing on other devices, and the DJ.
+This builds Bloodify and installs it for your user only, without root. If a package is missing, it stops and names it. Then start **Bloodify** from the launcher, or `bloodify` in a terminal, and click **Sign in with Spotify**. The sign-in happens in your browser, on Spotify's own page.
+
+To update, run `git pull` and `linux/install.sh` again. To uninstall, run `linux/install.sh remove`.
 
 ## What it does
 
-![A playlist](docs/playlist.jpg)
-
 - Your playlists and folders, Liked Songs, albums, artists and podcasts; Made for you
 - Search from every page
-- Make, rename, reorder and delete playlists; add and remove songs; drag and drop; undo with ⌘Z
+- Make, rename, reorder and delete playlists; add and remove songs; drag and drop; undo with Ctrl Z
 - Sort a list by its column titles, and find in it
 - A queue you can reorder, shuffle, repeat, song radio
+- Play on another device by Spotify Connect
+- Spotify's DJ
 - Lyrics that follow the song, when Spotify has them; scroll through them, click a line to go there
 - A ten-band equalizer with presets
-- Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
-- Media keys and Now Playing in Control Center
-- Spotify's DJ: with its voice on a device that can do it, elsewhere its songs
-- Play on another device of yours by Spotify Connect, a loudspeaker or a television, with Bloodify as its remote
+- Songs from folders on your computer: MP3, AAC, ALAC, FLAC, WAV, AIFF
+- Media keys, and anything else that speaks MPRIS
 - Five visuals that follow the music, and your own: each is one small text file. They contain fast, flashing light
 
 It has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
@@ -72,69 +51,72 @@ It has no offline downloads. Songs you heard are kept on the disk as Spotify sen
 
 ![Lyrics](docs/lyrics.jpg)
 
-The library in these pictures is made up.
+The library in these pictures is made up. The visualizer and the lyrics were taken on a Mac, by the original's author.
+
+## Playing on another device
+
+Press **D**, or click the loudspeaker in the player bar, and choose. The device plays by itself and Bloodify is its remote, so the music goes on when you close Bloodify. Only devices that Spotify lists for your account are shown.
+
+The equalizer and the visuals don't work on another device's sound, and files on your computer can't be sent there.
+
+If you start the DJ on a device that doesn't take it within 15 seconds, Bloodify sends it the DJ's songs instead, without the voice.
+
+## If your account cannot play here
+
+Spotify is closing the way Bloodify gets songs, account by account. Every player built on librespot has [the same problem](https://github.com/librespot-org/librespot/issues/1649). On an account it has reached, you can sign in and see your library, but Spotify's songs don't play on this computer, even with Premium. It isn't a ban, and Spotify's own apps keep working.
+
+There are two ways around it:
+
+- **Play on another device**, as above. The songs don't come through this computer then.
+- **Settings › Spotify's player.** Songs then play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), Spotify's own small player, beside Bloodify. It needs Premium and a free key from [Spotify's page](https://developer.spotify.com/dashboard/soloist); Bloodify leads you through it. On Linux this has not been tried with the real Soloist yet.
 
 ## Keys
 
 | | |
 | --- | --- |
 | Space | play and pause |
-| ⌘ ← ⌘ → | the song before, the next song |
+| Ctrl ← Ctrl → | the song before, the next song |
 | ← → | 5 seconds back, 5 on |
-| ⌘ ↑ ⌘ ↓ | louder, quieter |
-| ⌘ K | every command, every playlist |
-| ⌘ L or / | search |
-| ⌘ F | find in this list |
+| Ctrl ↑ Ctrl ↓ | louder, quieter |
+| Ctrl K | every command, every playlist |
+| Ctrl L or / | search |
+| Ctrl F | find in this list |
 | V | the visualizer, and back |
 | L Q E P | lyrics, queue, equalizer, now playing |
 | D | play on another device |
 | S R M | shuffle, repeat, mute |
 | A | add the song to a playlist |
-| ⌘ N | new playlist |
-| ⌘ [ ⌘ ] | back, forward; the side buttons of a mouse too |
-| ⌘ Z ⇧ ⌘ Z | undo, redo |
-| ⌘ 1 ⌘ 3 ⌘ 4 | Home, Liked Songs, On This Mac |
-| ⌘ + ⌘ − ⌘ 0 | larger, smaller, as it was |
-| ⌃ ⌘ F | full screen |
+| Ctrl N | new playlist |
+| Ctrl O | add a folder of songs |
+| Ctrl [ Ctrl ] | back, forward; the side buttons of a mouse too |
+| Ctrl Z Ctrl Shift Z | undo, redo |
+| Ctrl 1 Ctrl 3 Ctrl 4 | Home, Liked Songs, On This Computer |
+| Ctrl + Ctrl − Ctrl 0 | larger, smaller, as it was |
+| F11 | full screen |
 | ? | all keys |
 
 ## What is kept, and where
 
-- The sign-in is in your Keychain, as "Bloodify". Your password never reaches the app.
-- Settings and your library's last state: `~/Library/Application Support/Bloodify`
-- Covers and heard songs: `~/Library/Caches/Bloodify`
+- The sign-in is in your desktop's keyring. Your password never reaches the app.
+- Settings and your library's last state: `~/.local/share/bloodify`
+- Covers and heard songs: `~/.cache/bloodify`
 
 There are no statistics and no trackers. The app talks to Spotify's servers only.
 
-To remove everything: sign out in Settings, delete the app and those two folders.
+To remove everything: sign out in Settings, run `linux/install.sh remove`, and delete those two folders.
 
-## Numbers
+## How well it is tested
 
-Measured on a MacBook Air with an M4 and macOS 27, in a real window that lay hidden behind the desktop, against a pretended Spotify on the same Mac.
+The port passes Blood's test suites, apart from one test of a part that wasn't ported and one timing test that fails now and then. It was also run against a pretended Spotify, loudspeaker and DJ. Playing Spotify's songs on Linux, a real Connect device, the real DJ and the real Soloist are not verified yet. [PORT-OMARCHY.md](PORT-OMARCHY.md) has the details, the known gaps, and how the Mac's parts were replaced.
 
-| | |
-| --- | --- |
-| Start until the window is there | 0.1 to 0.2 s |
-| Processor while playing, without the visualizer | about 1 % of one core |
-| Scrolling 10,000 songs at 120 pictures a second | about a third of one core |
-| Sorting 10,000 songs | under 5 ms |
-| Memory, window of 1662 × 961 on a screen with one pixel to a point | 83 to 93 MB with up to 800 songs seen |
-| Memory on a Retina screen, window of 1470 × 860 | about 175 MB |
-| Size of the app | 7 MB |
+## How it is put together
 
-The visualizer needs more of everything; how much depends on the visual and the size of the window.
+[app/bloodify](app/bloodify/README.md) tells how the app works. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, local files) and [visuals](visuals/README.md).
 
-## Build it
-
-You need Xcode and Blood 0.0.23 ([how to install Blood](https://blood-lang.org)).
-
-    app/bloodify/build.sh          # makes out/Bloodify.app
-    app/bloodify/release.sh        # packs it into out/release
-
-[app/bloodify](app/bloodify/README.md) tells how the app is put together. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, files on the Mac) and [visuals](visuals/README.md).
+`main` has everything. The branch `omarchy-port` is the port alone, without the other additions.
 
 ## Licence and thanks
 
-MIT, see [LICENSE](LICENSE). The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) names everything it is built from.
+MIT, see [LICENSE](LICENSE). Bloodify is by [awesamarth](https://github.com/awesamarth/bloodify). The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) and [linux/NOTICE](linux/NOTICE) name everything it is built from.
 
 Spotify is a trademark of Spotify AB.
