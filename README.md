@@ -107,7 +107,7 @@ To remove everything: sign out in Settings, run `linux/install.sh remove`, and d
 
 ## How well it is tested
 
-The port passes Blood's test suites, apart from one test of a part that wasn't ported and one timing test that fails now and then. It was also run against a pretended Spotify, loudspeaker and DJ. Playing Spotify's songs on Linux, a real Connect device, the real DJ and the real Soloist are not verified yet. [PORT-OMARCHY.md](PORT-OMARCHY.md) has the details, the known gaps, and how the Mac's parts were replaced.
+The port passes Blood's test suites, apart from one test of a part that wasn't ported and one timing test that fails now and then. It was also run against a pretended Spotify, loudspeaker and DJ. With a real account, signing in and Spotify's DJ are confirmed to work. Playing Spotify's songs on the computer itself and the real Soloist are not verified yet, and which loudspeakers speak the DJ's words is not known. [PORT-OMARCHY.md](PORT-OMARCHY.md) has the details, the known gaps, and how the Mac's parts were replaced.
 
 ## How it is put together
 
