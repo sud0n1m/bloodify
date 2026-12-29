@@ -42,12 +42,12 @@ To check the download: `shasum -a 256 -c Bloodify-0.2.2-arm64.dmg.sha256`
 
 ## On Linux
 
-This branch also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh` builds it and installs it for you alone. ⌘ is Ctrl there. [PORT-OMARCHY.md](PORT-OMARCHY.md) tells what works and what was tested.
+This fork also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh` builds it and installs it for you alone. ⌘ is Ctrl there. [PORT-OMARCHY.md](PORT-OMARCHY.md) tells what works and what was tested.
 
-    git clone -b improvements https://github.com/sud0n1m/bloodify
+    git clone https://github.com/sud0n1m/bloodify
     cd bloodify && linux/install.sh
 
-It needs [Blood](https://blood-lang.org) 0.0.23. The branch `omarchy-port` is the same without playing on other devices and without the DJ; `main` is [the original](https://github.com/awesamarth/bloodify), by awesamarth.
+It needs [Blood](https://blood-lang.org) 0.0.23. [The original](https://github.com/awesamarth/bloodify) is by awesamarth; this fork adds Linux, playing on other devices, and the DJ.
 
 ## What it does
 
