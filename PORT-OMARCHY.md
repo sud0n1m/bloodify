@@ -111,7 +111,7 @@ Measured in the sealed desktop with a window of 1280 x 820 at scale 2: about 1 %
 ## Not verified
 
 - **Playing Spotify's songs on this computer.** Only the pretended Spotify was used. Signing in works with a real account.
-- **Which real devices work by Spotify Connect.** The tests used only the pretended loudspeaker.
+- **Real devices by Spotify Connect other than a WiiM.** That one works; the tests used only the pretended loudspeaker.
 - **Which loudspeakers speak the DJ's words.** The DJ itself was tried with a real account and works.
 - **Real Soloist** playing, and the visuals and equalizer listening to it. The tap was tried with other programs.
 - **The Mac build.** The Mac code paths were kept, but there was no Mac here to build them on.
