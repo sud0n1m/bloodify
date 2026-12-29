@@ -306,6 +306,8 @@ pub fn Library.shelved(mut l: Library, uri: str, shelf: Shelf) {
 pub fn Library.more(mut l: Library, uri: str, rows: Vec<Row>) {
     let base = (try l.there.get(uri)).ok() ?? (try l.lists.get(uri)).ok() ?? return
     for r in rows { base.rows.push(r.clone()) }
+    // The DJ's list has no length to know beforehand.
+    base.total = std.num.max(base.total, base.rows.len())
     l.there.insert(uri.clone(), base)
     l.show(uri)
 }

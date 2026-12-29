@@ -422,6 +422,16 @@ fn spclient(w: &World, c: &mut TcpStream, method: &str, path: &str, query: &str,
     if path.starts_with("user-profile-view/") { return reply(c, 200, "", format!("{{\"name\":\"Name of {}\"}}", path.rsplit('/').next().unwrap()).as_bytes()); }
     if path == "recently-played/v3/user/fakeuser/recently-played" { return reply(c, 200, "", format!("{{\"playContexts\":[{{\"uri\":\"spotify:playlist:37i9dQZF1DXbIbVYph0Zr5\",\"lastPlayedTime\":1700000000000}},{{\"uri\":\"spotify:album:{}\",\"lastPlayedTime\":1690000000000}}]}}", crate::library::b62(&gid(100))).as_bytes()); }
     if path.starts_with("inspiredby-mix/v2/seed_to_playlist/spotify:") { if flag("FAKE_NO_MIX") > 0 { return reply(c, 404, "", b""); } return reply(c, 200, "", b"{\"total\":1,\"mediaItems\":[{\"uri\":\"spotify:playlist:37i9dQZF1DXbIbVYph0Zr6\"}]}"); }
+    if path.starts_with("lexicon-session-provider/context-resolve/v2/session") {
+        let u = query;
+        // The DJ: first an empty page, then five songs at a time. FAKE_NO_DJ: nothing.
+        if flag("FAKE_NO_DJ") > 0 { return reply(c, 404, "", b""); }
+        let at = |n: usize| format!("hm://lexicon-session-provider/context-resolve/v2/session/0?contextUri=spotify:playlist:37i9dQZF1EYkqdzj48dyYq&requestId={n}");
+        if path.ends_with("/session") { assert!(u.ends_with("&reason=interactive"), "{u}"); return reply(c, 200, "", format!("{{\"metadata\":{{\"lexicon_set_type\":\"your_dj\"}},\"pages\":[{{\"next_page_url\":\"{}\",\"tracks\":[]}}]}}", at(0)).as_bytes()); }
+        let n: usize = u.rsplit('=').next().unwrap().parse().unwrap();
+        let t = (0..5).map(|k| format!("{{\"uri\":\"{}\",\"metadata\":{{\"narration.intro.ssml\":\"x\"}}}}", crate::library::song([1, 8, 9][(n * 5 + k) % 3]))).collect::<Vec<_>>().join(",");
+        return reply(c, 200, "", format!("{{\"next_page_url\":\"{}\",\"tracks\":[{t}],\"metadata\":{{}}}}", at(n + 1)).as_bytes());
+    }
     if let Some(u) = path.strip_prefix("context-resolve/v1/") {
         let id = |n| SpotifyId::from_raw(&gid(n)).unwrap().to_base62();
         assert!(u.starts_with("spotify:search:") || u.starts_with("spotify:station:"), "{u}");

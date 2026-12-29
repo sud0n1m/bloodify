@@ -65,6 +65,15 @@ through this computer, so it also works for accounts that Spotify gives no songs
 
 The code is `app/bloodify/far.blood`; the commands were in `librespot/connect.blood` already.
 
+## Spotify's DJ
+
+Not in upstream. The DJ is a playlist that is empty at Spotify; whoever plays it asks a session for five songs at a time, with
+what the DJ says as text. How that goes is not documented by Spotify; it was taken from other open players' published work.
+
+- On another device Bloodify sends the start that Spotify's own app sends. The device then plays and speaks by itself, and next is
+  the device's. If it hasn't begun after 15 seconds, it gets the songs as a plain list.
+- On this computer the songs are played, without the voice, and more are asked for before they run out.
+
 ## Tests
 
 Blood's suites on Linux:
@@ -72,12 +81,12 @@ Blood's suites on Linux:
 | Suite | Passed |
 | --- | --- |
 | vorbis | 23 of 23 |
-| librespot | 25 of 25 |
+| librespot | 27 of 27 |
 | soloist | 5 of 5 |
 | sound, sound/tone | 31 of 31, 4 of 4 |
 | visuals, visuals/metal (on the GPU) | 35 of 35, 9 of 9 |
-| app/wire, app/bloodify | 6 of 6, 58 of 58 |
-| app | 66 of 67; the other one tests the log of `app/engine`, which is not ported |
+| app/wire, app/bloodify | 6 of 6, 59 of 59 |
+| app | 67 of 68; the other one tests the log of `app/engine`, which is not ported |
 
 - One test in app/bloodify, "a file that is gone is told", also wants a local file to begin within 100 ms. Here that sometimes takes 100 to 190 ms, so it
   fails now and then, before and after step 8 alike.
@@ -85,6 +94,7 @@ Blood's suites on Linux:
 - Another device: a loudspeaker in the pretended Spotify (`FAKE_SPEAKER=1`). Play, pause, resume, seek, volume, add to the queue, next,
   a changed order, a song skipped on the loudspeaker itself, back to this computer, refused here and played there, a loudspeaker that
   refuses, Bloodify opened again while it plays, and from a pretended Soloist to the loudspeaker and back.
+- The DJ against the pretended Spotify: here, on a loudspeaker that can do it (`FAKE_SPEAKER_DJ=1`), and on one that can't.
 - `soloist/fake/test.sh` against a pretended Soloist: 20 of 20.
 - Spotify's own Linux archive of Soloist was downloaded and accepted by the installer code. It was not started.
 - In a sealed desktop (headless sway, own PipeWire, own D-Bus): window, local library with covers, playing, MPRIS, menus, keys,
@@ -99,6 +109,7 @@ Measured in the sealed desktop with a window of 1280 x 820 at scale 2: about 1 %
 
 - **Signing in to Spotify and playing its songs.** Only the pretended Spotify was used. The real one needs a Premium account's owner.
 - **A real device by Spotify Connect.** Only the pretended loudspeaker was used.
+- **The real DJ**, its session and whether a given loudspeaker speaks its words.
 - **Real Soloist** playing, and the visuals and equalizer listening to it. The tap was tried with other programs.
 - **The Mac build.** The Mac code paths were kept, but there was no Mac here to build them on.
 - Other distributions, compositors and graphics cards.

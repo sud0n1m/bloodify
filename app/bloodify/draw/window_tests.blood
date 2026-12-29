@@ -563,7 +563,7 @@ priv fn sent(mut s: State, library: std.sync.Channel<ToLibrary>) -> Vec<str> {
     s.orders = []
     let out: Vec<str> = []
     while std.Result.ok(library.try_recv()) is .Some(m) { if m is .Far { what, .. } {
-        out.push(match what { .Play { songs, at_ms, .. } => "play ${std.text.join([x.replace("spotify:track:", "") for x in songs], "")} $at_ms", .Pause => "pause", .Resume => "resume", .Next => "next", .Previous => "previous", .Seek(ms) => "seek $ms", .Volume(x) => "volume $x", .Queue(u) => "queue ${u.replace("spotify:track:", "")}", .Repeat { one, .. } => "once $one", .Shuffle(_) => "shuffle" })
+        out.push(match what { .Play { context, .. } if !context.is_empty() => "all of ${context.replace(librespot.THE_DJ, "the DJ")}", .Play { songs, at_ms, .. } => "play ${std.text.join([x.replace("spotify:track:", "") for x in songs], "")} $at_ms", .Pause => "pause", .Resume => "resume", .Next => "next", .Previous => "previous", .Seek(ms) => "seek $ms", .Volume(x) => "volume $x", .Queue(u) => "queue ${u.replace("spotify:track:", "")}", .Repeat { one, .. } => "once $one", .Shuffle(_) => "shuffle" })
     } }
     out
 }
@@ -649,4 +649,38 @@ test "back to this computer its own loudness holds, and the device is told to pa
     assert s.barred(n).is_empty()
     s.far.to = "box"
     assert !s.barred(n).is_empty()
+}
+
+test "the DJ is the device's own affair; one that doesn't take it gets the songs" {
+    let library: std.sync.Channel<ToLibrary> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move library)
+    let s = afar(library)
+    let cmds = ui.Cmds.new<Msg>()
+    let says = Song { uri: "spotify:media:0", name: "DJ", by: "Spotify", ms: 3000 }
+    on(mut s, .PlayList { uri: librespot.THE_DJ, mixed: false }, mut cmds)
+    assert sent(mut s, library) == ["all of the DJ"] && s.play.loading
+    // What played before may still be told.
+    box_tells(mut s, 0, 9000, true)
+    assert s.far.dj != 0 && s.play.loading
+    let all = s.far.all.clone()
+    s.today_ms += 1000
+    s.far_news(all, .Some(FarPlay { on: "box", dj: true, song: says, since_ms: s.today_ms, running: true }))
+    s.far_look(mut cmds)
+    assert s.far.dj == 0 && s.far.foreign && s.play.on && !s.play.loading && s.queue.from == librespot.THE_DJ
+    if s.song_now() is .Some(x) { assert x.name == "DJ" }
+    on(mut s, .Next, mut cmds)
+    assert sent(mut s, library) == ["next"]
+    // Another device that stays as it was.
+    let t = afar(library)
+    t.lib.lists.insert(librespot.THE_DJ.clone(), List { uri: librespot.THE_DJ.clone(), name: "DJ", rows: [Row { song: 2, mark: "a" }, Row { song: 4, mark: "b" }], total: 2 })
+    on(mut t, .PlayList { uri: librespot.THE_DJ, mixed: false }, mut cmds)
+    assert sent(mut t, library) == ["all of the DJ"]
+    t.today_ms += 16_000
+    t.far_look(mut cmds)
+    assert sent(mut t, library) == ["play 24 0"] && t.queue.from == librespot.THE_DJ
+    // Near its end more of it is asked for, once.
+    let more = 0u64
+    t.prepare()
+    for a in t.asks { if a is .MoreDj { more += 1 } }
+    assert more == 1
 }

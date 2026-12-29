@@ -57,6 +57,7 @@ This branch also runs on Omarchy (Hyprland, PipeWire, x86_64): `linux/install.sh
 - A ten-band equalizer with presets
 - Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
 - Media keys and Now Playing in Control Center
+- Spotify's DJ: with its voice on a device that can do it, elsewhere its songs
 - Play on another device of yours by Spotify Connect, a loudspeaker or a television, with Bloodify as its remote
 - Five visuals that follow the music, and your own: each is one small text file. They contain fast, flashing light
 

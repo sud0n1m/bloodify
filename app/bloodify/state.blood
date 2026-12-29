@@ -502,6 +502,8 @@ pub struct State {
     pub ready: Option<(u64, u64)> = .None
     /// A list to play as soon as it is here, and whether mixed.
     pub when_here: Option<(str, bool)> = .None
+    /// How long the DJ's list was when more of it was asked for.
+    pub dj_asked: u64 = 0
     pub w: f32 = 1280.0
     pub h: f32 = 820.0
     pub focused: bool = true
@@ -558,6 +560,8 @@ pub enum Ask {
     TakeBack { ticket: u64, of: u64 }
     Folders(Vec<str>)
     Radio(str)
+    /// What the DJ picks after the songs it gave.
+    MoreDj
     /// Whether Spotify gives this account song keys, when there is nothing else to do.
     TryKeys
     /// How much the kept songs take, after clearing them or not.

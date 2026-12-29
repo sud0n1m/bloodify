@@ -184,7 +184,7 @@ priv fn resolve_context(mut s: Session, uri: str, doing: str) -> Vec<Uri> needs 
 
 priv const MADE_FOR_YOU: str = "spotify:section:0JQ5DAUnp4wcj0bCb3wh3S"
 /// Spotify's DJ is no playlist that anyone else can play.
-priv const THE_DJ: str = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq"
+pub const THE_DJ: str = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq"
 
 /// Discover Weekly, Release Radar, Daily Mixes and the like. If Spotify's own shelf can not be read, those of them
 /// that are in the library, and what a search by their names brings.
@@ -222,6 +222,56 @@ pub fn Session.made_for_you(mut s: Session) -> Vec<Card> needs { World } fails {
         for c in f.playlists { if c.by == "Spotify" && c.name.starts_with(n) && have.insert(c.uri) { out.push(c.clone()) } }
     }
     out
+}
+
+/// The playlist itself is empty: its songs come from here, five and what the DJ says about them at a time.
+priv const DJ_SESSION: str = "hm://lexicon-session-provider/context-resolve/v2/session?contextUri=$THE_DJ"
+priv const DOING_DJ: str = "asking the DJ"
+
+/// One answer of the DJ: its songs, and where the next ones are.
+priv fn read_dj(v: std.json.Value) -> (Vec<Uri>, str) {
+    let out: Vec<Uri> = []
+    for k in 0..count_at(v, "tracks") { if uri_at(v, "tracks/$k/uri") is .Some(u) { if u.kind is .Track | .Episode { out.push(u) } } }
+    let next = text_at(v, "next_page_url")
+    for i in 0..count_at(v, "pages") {
+        for k in 0..count_at(v, "pages/$i/tracks") { if uri_at(v, "pages/$i/tracks/$k/uri") is .Some(u) { if u.kind is .Track | .Episode { out.push(u) } } }
+        next = text_at(v, "pages/$i/next_page_url")
+    }
+    (out, next)
+}
+
+priv fn ask_dj(mut s: Session, at: str) -> (Vec<Uri>, str) needs { World } fails { Error } {
+    // It goes with our tokens, so only there.
+    if !at.starts_with("hm://lexicon-session-provider/") || at.contains("..") { fail .Garbled { doing: DOING_DJ, why: "the next songs are somewhere else" } }
+    let v = std.json.Value.parse_bytes(ask(mut s, Ask { path: at.replace("hm://", "/"), extras: false, doing: DOING_DJ })?) ?? .Null
+    if !v.is_object() { fail .Garbled { doing: DOING_DJ, why: "it is not the JSON we expected" } }
+    read_dj(v)
+}
+
+/// What Spotify's DJ picks, without its voice: about twenty songs, and the word with which the next ones are asked for.
+/// `after` is that word from the last time, "" for a new set.
+pub fn Session.dj(mut s: Session, after: str) -> (Vec<Uri>, str) needs { World } fails { Error } {
+    let (songs, at): (Vec<Uri>, str) = ([], after.clone())
+    let old: Vec<Uri> = []
+    if at.is_empty() {
+        // It begins with all that this day's session had already.
+        let (had, next) = ask_dj(mut s, "$DJ_SESSION&reason=interactive")?
+        old = had
+        at = next
+    }
+    for _ in 0u64..4 {
+        if at.is_empty() { break }
+        let got: (Vec<Uri>, str) = try { ask_dj(mut s, at)? } catch { e => {
+            if songs.is_empty() && old.is_empty() { fail e }
+            Journal.note("the DJ stops: ${e.message()}")
+            let none: Vec<Uri> = []
+            (none, "")
+        } }
+        for u in got.0 { songs.push(u) }
+        at = got.1.clone()
+    }
+    if songs.is_empty() { songs = old }
+    (songs, at)
 }
 
 /// A fresh station for a song, album, artist or playlist: songs like it.

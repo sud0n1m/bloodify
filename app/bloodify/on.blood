@@ -683,6 +683,11 @@ priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn State.prepare(mut s: State) {
     if s.play.song is .None { return }
     s.queue.look_ahead()
+    // The DJ has no end: its next songs are asked for in time.
+    if s.queue.from == librespot.THE_DJ && !s.far.foreign && s.queue.rest.len() < 4 && s.dj_asked != s.queue.context.len() {
+        s.dj_asked = s.queue.context.len()
+        s.asks.push(.MoreDj)
+    }
     // What can't be played is passed over here already.
     while s.queue.peek(false) is .Some(e) {
         if (s.queue.repeat is .One) || s.barred(e.song).is_empty() { break }
@@ -782,7 +787,11 @@ pub fn State.tell_eq(mut s: State) { s.orders.push(.Eq(if s.eq_on { s.eq.clone()
 priv fn in_order(l: List, order: Vec<u32>) -> Vec<u32> { if order.is_empty() { [r.song for r in l.rows] } else { [l.rows[k.to_u64()].song for k in order] } }
 
 /// Plays a list in the order in which it shows; `at` is a row of the list itself.
-priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mut cmds: ui.Cmds<Msg>) {
+fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mut cmds: ui.Cmds<Msg>) {
+    if uri == librespot.THE_DJ && at is .None && s.is_far() && !s.far.no_dj {
+        s.far_dj(mut cmds)
+        return
+    }
     let songs: Vec<u32> = []
     let name = ""
     let from = at
@@ -801,6 +810,7 @@ priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mu
     s.lib.played(uri, s.today_ms)
     if mixed { s.queue.shuffle = true }
     s.queue.start(uri, name, songs, from)
+    s.dj_asked = 0
     if s.queue.now is .Some(e) {
         // From the start of a list the first song that can be played begins; a chosen one says why it can't.
         if at is .None && !s.barred(e.song).is_empty() { s.skip(true, mut cmds) } else { s.start(e, mut cmds) }

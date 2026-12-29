@@ -86,6 +86,14 @@ test "a device that gives its address for a name is called by its alias, or by i
     assert name_of(b"\x1a\x02ab", "ab")? == "ab"
 }
 
+test "the DJ's answers: a page by itself, or a list of them, and where the next one is" {
+    let id = "0wcFtOGNXQnQFZ8QRh12U8"
+    let (a, next) = read_dj(std.json.Value.parse_bytes(b"{\"pages\":[{\"next_page_url\":\"hm://x/1\",\"tracks\":[]}]}") ?? .Null)
+    assert a.is_empty() && next == "hm://x/1"
+    let (b, last) = read_dj(std.json.Value.parse_bytes(std.bytes.of_str("{\"tracks\":[{\"uri\":\"spotify:track:$id\"},{\"uri\":\"spotify:media:$id\"}]}")) ?? .Null)
+    assert b.len() == 1 && b[0].text() == "spotify:track:$id" && last == ""
+}
+
 test "values in the product XML" {
     let x = "<products><product><type>premium</type><catalogue>premium</catalogue><empty/></product></products>"
     assert xml_value(x, "type") == "premium"

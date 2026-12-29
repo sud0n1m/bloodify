@@ -58,6 +58,10 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         // With Soloist in use: here, there, and here again.
         "farsolo" => [(1500, .SoloOpen), (2500, .SoloText("a-made-up-key")), (4000, .SoloClose), (4500, .PlayList { uri: LIKED, mixed: false }), (7000, .FarUse("speaker-1")), (9500, .Volume(0.4)), (10_500, .FarUse(""))]
         "farsoloon" => [(1500, .SoloOpen), (2500, .SoloText("a-made-up-key")), (4000, .SoloClose), (4500, .PlayList { uri: LIKED, mixed: false }), (7000, .FarUse("speaker-1"))]
+        // The DJ: here its songs, there itself if the loudspeaker can (FAKE_SPEAKER_DJ=1).
+        "dj" => [(2000, .Go(.List(librespot.THE_DJ))), (3500, .PlayList { uri: librespot.THE_DJ, mixed: false })]
+        "djmore" => [(2000, .Go(.List(librespot.THE_DJ))), (3500, .Open(.Row(17)))]
+        "fardj" => [(2000, .Go(.List(librespot.THE_DJ))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: librespot.THE_DJ, mixed: false })]
         "farhere" => [(2000, .Go(.List(LIKED))), (3500, .FarUse("speaker-1")), (3600, .PlayList { uri: LIKED, mixed: false }), (6000, .FarUse(""))]
         // Refused here, then sent there.
         "farrefused" => [(2500, .PlayList { uri: LIKED, mixed: false }), (12_000, .FarUse("speaker-1"))]

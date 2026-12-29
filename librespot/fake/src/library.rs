@@ -42,6 +42,7 @@ impl Lib {
         let mk = |l: &mut Lib, name: &str, owner: &str, uris: Vec<String>| { let mut x = List { n: 1, name: name.into(), about: "About".into(), owner: owner.into(), public: false, rows: vec![] }; for (i, u) in uris.into_iter().enumerate() { let id = l.mark(); x.rows.push(Row { uri: u, id, ts: 1_700_000_000_000 + i as i64, by: "me".into(), public: false }) } x };
         let a = mk(&mut l, "A List", "spotify", vec![song(1), song(3), song(1), "spotify:local:A:B:C:100".into(), song(99)]);
         l.lists.insert("37i9dQZF1DXbIbVYph0Zr5".into(), a);
+        let a = mk(&mut l, "DJ", "spotify", vec![]); l.lists.insert("37i9dQZF1EYkqdzj48dyYq".into(), a);
         let a = mk(&mut l, "Release Radar", "spotify", vec![song(1)]); l.lists.insert("37i9dQZF1DXbIbVYph0Zr6".into(), a);
         let a = mk(&mut l, "Mine", "fakeuser", vec![song(1), song(6), song(1), "spotify:local:Some+One:The+Album:A+Song:200".into(), song(8), song(1), song(9)]); l.lists.insert(mine(), a);
         let a = mk(&mut l, "Big", "fakeuser", (0..10_000).map(many).collect()); l.lists.insert(big(), a);
@@ -449,8 +450,8 @@ pub fn connect(w: &World, c: &mut TcpStream, method: &str, path: &str, h: &HashM
 }
 
 // ---- FAKE_SPEAKER: a loudspeaker that does what it is told, and goes on by itself. Its songs last FAKE_SPEAKER_MS.
-struct Speaker { songs: Vec<String>, line: Vec<String>, at: usize, now: String, ms: u64, since: u64, on: bool, volume: u32, shuffle: bool, again: bool }
-static SPEAKER: Mutex<Speaker> = Mutex::new(Speaker { songs: vec![], line: vec![], at: 0, now: String::new(), ms: 0, since: 0, on: false, volume: 13107, shuffle: false, again: false });
+struct Speaker { songs: Vec<String>, line: Vec<String>, at: usize, now: String, ms: u64, since: u64, on: bool, volume: u32, shuffle: bool, again: bool, dj: bool }
+static SPEAKER: Mutex<Speaker> = Mutex::new(Speaker { songs: vec![], line: vec![], at: 0, now: String::new(), ms: 0, since: 0, on: false, volume: 13107, shuffle: false, again: false, dj: false });
 fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 }
 fn speaker_ms() -> u64 { let n = flag("FAKE_SPEAKER_MS") as u64; if n > 0 { n } else { 61001 } }
 impl Speaker {
@@ -465,7 +466,12 @@ impl Speaker {
 fn speaker_told(c: &serde_json::Value) {
     let mut s = SPEAKER.lock().unwrap(); let at = s.place();
     match c["endpoint"].as_str().unwrap_or("") {
+        "play" if c["context"]["url"].as_str().unwrap_or("").starts_with("hm://lexicon-session-provider/") => {
+            // FAKE_SPEAKER_DJ=1: it can do the DJ, and speaks first. Others do nothing.
+            if flag("FAKE_SPEAKER_DJ") > 0 { s.dj = true; s.songs = vec![format!("spotify:media:{}", "0".repeat(22)), song(9), song(1), song(8)]; s.at = 0; s.now = s.songs[0].clone(); s.line.clear(); s.put(0, true) }
+        }
         "play" => {
+            s.dj = false;
             s.songs = c["context"]["pages"].as_array().into_iter().flatten().flat_map(|p| p["tracks"].as_array().cloned().unwrap_or_default()).map(|t| t["uri"].as_str().unwrap_or("").to_string()).collect();
             let want = c["options"]["skip_to"]["track_uri"].as_str().unwrap_or("").to_string();
             s.at = s.songs.iter().position(|x| *x == want).unwrap_or(0); s.now = s.songs.get(s.at).cloned().unwrap_or_default(); s.line.clear();
@@ -491,6 +497,7 @@ fn speaker_in(cl: &mut p::connect::Cluster) {
     if !s.now.is_empty() {
         cl.active_device_id = "speaker-1".into(); let ps = cl.player_state.mut_or_insert_default();
         ps.is_playing = true; ps.is_paused = !s.on; ps.duration = speaker_ms() as i64; ps.position_as_of_timestamp = s.ms as i64; ps.timestamp = s.since as i64; ps.track.mut_or_insert_default().uri = s.now.clone();
+        ps.context_uri = if s.dj { "spotify:playlist:37i9dQZF1EYkqdzj48dyYq".into() } else { String::new() };
     } else { cl.active_device_id = String::new(); cl.player_state = Default::default() }
 }
 fn speaker_says(w: &World) {

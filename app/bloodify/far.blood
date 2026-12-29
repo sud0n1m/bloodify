@@ -17,6 +17,8 @@ pub struct FarDevice {
 @derive(bind.Pack)
 pub struct FarPlay {
     pub on: str
+    /// Spotify's DJ plays there.
+    pub dj: bool = false
     pub song: Song
     pub at_ms: u64 = 0
     /// When it was there, in ms since 1970.
@@ -48,6 +50,10 @@ pub struct FarView {
     /// It plays nothing of ours any more, and has to be told anew.
     pub lost: bool = false
     pub told: Option<FarPlay> = .None
+    /// The DJ was asked to begin there: until then it may. 0 when it wasn't. And whether this device doesn't take it.
+    pub dj: i64 = 0
+    pub dj_since: i64 = 0
+    pub no_dj: bool = false
     pub fresh: bool = false
     /// Until then what it tells may be older than what it was asked.
     pub quiet: i64 = 0
@@ -67,6 +73,8 @@ pub struct FarView {
 /// Spotify takes so many songs without a list.
 const FAR_MOST: u64 = 500
 const FAR_QUIET: i64 = 1500
+/// So long a device may take to begin with the DJ, whose first words are made only then.
+const FAR_DJ: i64 = 15_000
 /// So near its end a song counts as over.
 const FAR_END: u64 = 5000
 
@@ -155,6 +163,10 @@ pub fn State.far_failed(mut s: State, ticket: u64, play: bool, why: str, mut cmd
     if !s.is_far() { return }
     if play {
         if ticket != s.playing { return }
+        if s.far.dj != 0 {
+            s.far_without_dj(mut cmds)
+            return
+        }
         s.far.waits = false
         s.far.lost = true
         s.play.on = false
@@ -181,6 +193,7 @@ priv fn State.far_stands(mut s: State, at_ms: u64, since: i64, running: bool) {
 /// Every round of the window: what the device told is taken in, and the song's place goes on.
 pub fn State.far_look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if !s.is_far() { return }
+    if s.far.dj != 0 && s.today_ms > s.far.dj { s.far_without_dj(mut cmds) }
     if s.far.fresh && s.today_ms >= s.far.quiet {
         s.far.fresh = false
         s.stirs += 1
@@ -189,7 +202,45 @@ pub fn State.far_look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.far.now && !s.far.waits && s.playing != 0 { s.play.at_ms = s.far_at() }
 }
 
+/// Spotify's DJ, voice and all: the device plays it by itself, and the window shows what it plays.
+fn State.far_dj(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.lib.played(librespot.THE_DJ, s.today_ms)
+    s.ticket += 1
+    s.playing = s.ticket
+    s.ready = .None
+    s.halt = .None
+    s.orders = []
+    s.far.before = if s.far.told is .Some(p) && p.on == s.far.to { p.song.uri.clone() } else { "" }
+    s.far.now = false
+    s.far.waits = false
+    s.far.dj = s.today_ms + FAR_DJ
+    s.far.dj_since = s.today_ms
+    s.play.on = false
+    s.play.loading = true
+    s.play.trouble = ""
+    s.far.asks.push(.Play { context: librespot.THE_DJ, songs: [], song: "", index: 0, at_ms: 0 })
+    s.say("Asking ${s.far.name} for the DJ", .Plain, mut cmds)
+}
+
+/// It doesn't take the DJ: its songs are played like any others.
+priv fn State.far_without_dj(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.far.dj = 0
+    s.far.no_dj = true
+    s.play.loading = false
+    s.say("${s.far.name} doesn't take the DJ's voice. These are its songs", .Plain, mut cmds)
+    s.play_list(librespot.THE_DJ, .None, false, mut cmds)
+}
+
 priv fn State.far_hear(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.far.dj != 0 {
+        let .Some(p) = s.far.told else { return }
+        if p.on != s.far.to || !p.dj || !p.running || p.song.uri == s.far.before && p.since_ms < s.far.dj_since { return }
+        s.far.dj = 0
+        s.far.now = true
+        s.far.foreign = true
+        s.far.real = ""
+        s.queue.rest = []
+    }
     let there = if s.far.told is .Some(p) { p.on == s.far.to } else { false }
     if !there {
         // Somebody plays elsewhere, or it was switched off.
@@ -285,7 +336,8 @@ priv fn State.far_follow(mut s: State, song: Song, mend: bool, mut cmds: ui.Cmds
     }
     if to is .None {
         let n = s.lib.songs.put(song.clone())
-        s.queue.start("", "", [n], .Some(0))
+        let dj = if s.far.told is .Some(p) { p.dj } else { false }
+        s.queue.start(if dj { librespot.THE_DJ } else { "" }, if dj { "DJ" } else { "" }, [n], .Some(0))
         s.queue.rest = []
         to = s.queue.now
         s.far.foreign = true
@@ -374,6 +426,7 @@ priv fn State.far_send(mut s: State, uri: str, at_ms: u64, mut out: Vec<librespo
     s.far.before = if s.far.told is .Some(p) && p.on == s.far.to { p.song.uri.clone() } else { "" }
     s.far.now = true
     s.far.waits = true
+    s.far.dj = 0
     s.far.foreign = false
     s.far.stale = false
     s.far.lost = false

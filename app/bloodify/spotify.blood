@@ -52,6 +52,9 @@ struct Desk {
     try_since: u64 = 0
     /// Another device plays: what it tells is wanted soon.
     far: bool = false
+    /// The DJ's songs so far, and the word for its next ones.
+    dj: Vec<There> = []
+    dj_next: str = ""
 }
 
 /// What a playlist holds, as numbers made of its songs' addresses; `day` is when something was last added.
@@ -588,6 +591,7 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
         .Change { ticket, edit, songs } => d.change(mut s, ticket, edit, songs, news)
         .TakeBack { ticket, of } => d.take_back(mut s, ticket, of, news)
         .Kept { clear } => tell_kept(clear, news)
+        .MoreDj => try { d.more_dj(mut s, news)? } catch { e => passed_over(e) }
         .TryKeys => d.trying = true
         .Where { ticket, songs } => d.where = .Some(Search { ticket, songs: songs.clone(), left: [p.uri.text() for p in d.own] })
         .SignIn | .SignOut | .Folders(_) | .Radio(_) => {}
@@ -795,6 +799,21 @@ priv fn Desk.list(mut d: Desk, mut s: librespot.Session, uri: str, news: std.syn
         return
     }
     let u = librespot.Uri.parse(uri)?
+    if uri == librespot.THE_DJ {
+        // At Spotify this list is empty: whoever plays it asks for its songs.
+        let (songs, next) = s.dj("")?
+        let l = try { d.head(s.playlist(u, 0, 1)?) } catch { e => {
+            passed_over(e)
+            List { uri: uri.clone(), name: "DJ", by: "Spotify" }
+        } }
+        l.about = "Picked for you now, without an end"
+        l.made = false
+        d.dj = [There { uri: x.text() } for x in songs]
+        d.dj_next = next
+        let rows = d.dj.clone()
+        d.show(mut s, l, rows, news)?
+        return
+    }
     match u.kind {
         .Playlist => {
             // Its first page is there in one question; a long one comes after it.
@@ -1035,6 +1054,17 @@ priv fn Desk.take_back(mut d: Desk, mut s: librespot.Session, ticket: u64, of: u
     }
 }
 
+priv fn Desk.more_dj(mut d: Desk, mut s: librespot.Session, news: std.sync.Channel<News>) needs { librespot.World } fails { librespot.Error } {
+    if d.dj_next.is_empty() { return }
+    let (songs, next) = s.dj(d.dj_next)?
+    d.learn(mut s, [x.text() for x in songs])?
+    let from = d.dj.len()
+    for x in songs { d.dj.push(There { uri: x.text() }) }
+    d.dj_next = next
+    let (rows, those) = d.pack(d.dj, marks_of(d.dj), from, d.dj.len())
+    let _ = news.try_send(.More { uri: librespot.THE_DJ, rows, songs: those })
+}
+
 /// How long to wait between looks at what other devices tell.
 priv fn Desk.beat(d: Desk) -> u64 { if d.far { 250_000_000 } else { 1_000_000_000 } }
 
@@ -1066,9 +1096,11 @@ priv fn Desk.devices(mut d: Desk, mut s: librespot.Session, news: std.sync.Chann
     }
     let play: Option<FarPlay> = .None
     if s.elsewhere() is .Some(p) && !on.is_empty() && !p.song.is_empty() {
-        try { d.learn(mut s, [p.song.clone()])? } catch { e => passed_over(e) }
-        let song = d.songs.get_cloned(p.song) ?? Song { uri: p.song.clone(), name: "A song", ms: p.ms }
-        play = .Some(FarPlay { on, song, at_ms: p.at_ms, since_ms: p.since_ms, running: p.running })
+        // What the DJ says is no song.
+        let says = p.song.starts_with("spotify:media:")
+        if !says { try { d.learn(mut s, [p.song.clone()])? } catch { e => passed_over(e) } }
+        let song = if says { Song { uri: p.song.clone(), name: "DJ", by: "Spotify", ms: p.ms } } else { d.songs.get_cloned(p.song) ?? Song { uri: p.song.clone(), name: "A song", ms: p.ms } }
+        play = .Some(FarPlay { on, dj: p.context == librespot.THE_DJ, song, at_ms: p.at_ms, since_ms: p.since_ms, running: p.running })
     }
     d.far = play is .Some(_)
     let _ = news.try_send(.Far { devices: all, play })

@@ -148,7 +148,7 @@ pub fn State.kept(s: State) -> Kept {
     let all = [u.clone() for u in s.lib.lists.keys() if !s.seen.contains(u)]
     for u in s.seen { all.push(u.clone()) }
     for uri in all {
-        if uri == LOCAL || uri.starts_with("bloodify:radio") || uri.starts_with("bloodify:new") || uri.starts_with(LIKED_BY) { continue }
+        if uri == LOCAL || uri == librespot.THE_DJ || uri.starts_with("bloodify:radio") || uri.starts_with("bloodify:new") || uri.starts_with(LIKED_BY) { continue }
         let .Some(l) = s.lib.lists.get_view(uri) else { continue }
         let rows: Vec<Row> = []
         for i in 0..std.num.min(l.rows.len(), 2000) {

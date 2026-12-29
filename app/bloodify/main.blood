@@ -231,7 +231,7 @@ priv fn window_loop(
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
-                if s.far.fresh { sh.every("far", std.time.millis(300), .Tick) }
+                if s.far.fresh || s.far.dj != 0 { sh.every("far", std.time.millis(300), .Tick) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if ticking { sh.every("clock", std.time.millis(if alone { 250 } else { 125 }), .Tick) }
             },
